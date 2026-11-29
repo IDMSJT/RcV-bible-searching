@@ -171,6 +171,25 @@ CONTEXT_PREFIX = r"(?:這裏的|本節的|此處的|這|人的)?"
 POINTS_TO_RE = re.compile(r"(?:原文[^。，]{0,14}，)?(?:乃|原文)?指(?!著)")
 
 
+# The original word itself, by its Chinese transliteration: 「希伯來文， Elohim，
+# 伊羅欣，意，大能者。」 (創1:1) gives 伊羅欣; 「希臘文，ekklesia，艾克利西亞，意即召
+# 出來…」 gives 艾克利西亞. Only when the clause after it says what the word means
+# or how it's rendered (意、指、即、譯、繙、等於) — 「伊施沙，22節者同」 and 「拿撒，是
+# 拿細耳人這名詞的字根」 name the word without explaining it.
+TRANSLIT_RE = re.compile(
+    r"^(?:或，[^。]*。)?((?:希伯來文|希臘文|亞蘭文|原文)[，,]\s*[A-Za-z][^，,。]*[，,]\s*([\u4e00-\u9fff]{2,8})[，,]\s*([^。]*))"
+)
+TRANSLIT_MEANS = re.compile(r"意|指|即|譯|繙|等於")
+
+
+def transliteration(note: str) -> tuple[str, str] | None:
+    """(transliterated word, the note from its original word on), or None."""
+    m = TRANSLIT_RE.match(note)
+    if not m or not TRANSLIT_MEANS.search(m.group(3)):
+        return None
+    return m.group(2), note[m.start(1) :]
+
+
 def concept_term(text: str, off: int, note: str) -> str:
     best = ""
     for ln in range(2, 9):
@@ -330,6 +349,9 @@ def main() -> int:
                 found.append((quoted[0], quoted[1], "quoted"))
             for name, rest in names_explained(n["text"], names):
                 found.append((name, rest, "named"))
+            tl = transliteration(n["text"])
+            if tl:
+                found.append((tl[0], tl[1], "transliteration"))
             # Only after an idea's definition: a name's meaning (「意，耶和華是我的
             # 旌旗」) is a translation, not a list of definitions.
             if found and found[0][2] == "concept":
