@@ -34,7 +34,12 @@ export type RailBook = { no: number; label: string }
 export function BookRail({
   books,
   scrollRef,
+  onMissing,
 }: {
+  /** A book with no row on the page yet (a long list that renders in
+   * batches); the owner brings its rows in, and the rail lands once they're
+   * there. */
+  onMissing?: (bookNo: number) => void
   books: RailBook[]
   /** The results' own scroll container — the rail reads its rows' positions and
    * scrolls it, so it has to be the element the results actually scroll in. */
@@ -88,10 +93,17 @@ export function BookRail({
     setHeldY(dotsTop + height / 2)
     // First row of that book — results are in canonical order, so it's the start
     // of the book's run.
-    const row = scroller.querySelector<HTMLElement>(`[data-book="${book.no}"]`)
-    if (!row) return
-    const by = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - LAND_GAP
-    scroller.scrollTo({ top: scroller.scrollTop + by, behavior: 'instant' })
+    const land = () => {
+      const row = scroller.querySelector<HTMLElement>(`[data-book="${book.no}"]`)
+      if (!row) return false
+      const by = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - LAND_GAP
+      scroller.scrollTo({ top: scroller.scrollTop + by, behavior: 'instant' })
+      return true
+    }
+    if (land() || !onMissing) return
+    onMissing(book.no)
+    // Its rows render on the next commit; land once they're laid out.
+    requestAnimationFrame(() => requestAnimationFrame(() => land()))
   }
 
   const release = () => setHeld(null)

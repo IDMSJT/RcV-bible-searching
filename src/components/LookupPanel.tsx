@@ -1,6 +1,6 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
-import { Check, ChevronDown, LoaderCircle, Star, X } from 'lucide-react'
+import { ChevronDown, LoaderCircle, Star, X } from 'lucide-react'
 import { parseRefs, type Segment, type VerseRef } from '@/lib/parseRefs'
 import {
   refsExist,
@@ -31,6 +31,7 @@ import { useIsTouch } from '@/lib/useIsTouch'
 import { useCarousel, COMMIT_MS } from '@/lib/useCarousel'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { useLongPress } from '@/lib/useLongPress'
 import { trackCopy, trackSearch, trackSoundSuggestion, trackVerseLookup } from '@/lib/analytics'
 import { GlossaryCards } from '@/components/GlossaryCards'
 import { toTraditional } from '@/lib/s2t'
@@ -42,7 +43,7 @@ import { renderMarkedText } from '@/lib/renderVerse'
 import { InputActions } from '@/components/InputActions'
 import { BookRail, type RailBook } from '@/components/BookRail'
 import { ScrollBody } from '@/components/ScrollBody'
-import { ACTION_BAR_CLS, ACTION_BAR_BTN, PICKED_TINT_CLS } from '@/lib/chrome'
+import { ACTION_BAR_CLS, ACTION_BAR_BTN, ACTION_BAR_BTN_GHOST, PICKED_TINT_CLS } from '@/lib/chrome'
 import { cn } from '@/lib/utils'
 
 // The /search field, shared by both tabs (and both viewports) so they read
@@ -232,10 +233,11 @@ function renderBackdrop(
 }
 
 type LookupTab = 'ref' | 'kw'
-// Keyword matches shown at once. A broad word (神, 愛) hits thousands of verses;
-// past a few hundred the unvirtualised list starts to drag on a phone, and the
-// `total` count still tells the honest number. Copy-all is gated separately.
-const KW_RESULT_CAP = 500
+// Keyword matches put on the page at a time. A broad word (神, 愛) hits
+// thousands of verses, and rendering them all at once drags on a phone; so the
+// list starts with this many and takes the next batch as the reader nears its
+// end (see LoadMore). Copy-all is gated separately.
+const KW_PAGE = 500
 
 // Past this many results, "copy / share all" (what the buttons do when nothing
 // is picked) stops being a real action — a broad keyword can return thousands.
@@ -311,13 +313,43 @@ function excerptAround(text: string, at: number): string {
   return `…${text.slice(at - EXCERPT_LEAD)}`
 }
 
-/** The result rows for one tab, memoized so the up-to-500-row list doesn't
+/** A row's reference, as its left column shows it. Direct-note rows tag it with
+ * the note number — 「啟21:23註1」 — so it matches what the user typed in the
+ * input. An outline row's is its place in the outline (「創 綱目 四」), not a
+ * chapter:verse — that's what identifies a heading, the verse is just where it
+ * happens to land. */
+function rowLabel(r: ResolvedVerse): string {
+  const abbrev = BOOK_ABBREV[r.bookNo] ?? ''
+  if (r.noteOnly && r.noteToShow) return `${abbrev}${r.chapterNo}:${r.verse.verse}註${r.noteToShow.n}`
+  if (r.outlineTitle) return `${abbrev} 綱目 ${r.outlineMarker}`
+  return `${abbrev}${r.chapterNo}:${r.verse.verse}`
+}
+
+/** Rows per block of the list. A block is its own grid that the browser skips
+ * entirely while it's off screen (content-visibility), and a pick re-renders
+ * and re-lays-out only the block it's in — so a list thousands of rows long
+ * costs about what the screenful in view does. */
+const CHUNK = 100
+
+/** How wide, in em of the label's own font, a label is likely to set: CJK at a
+ * full em, digits and punctuation (tabular) at about 0.6. Blocks can't size
+ * their reference column to one another, so every block takes the widest
+ * label in the list instead, and the columns still line up down the page. */
+function labelEms(label: string): number {
+  let w = 0
+  for (const ch of label) w += /[\u2e80-\u9fff\uf900-\ufaff]/.test(ch) ? 1 : ch === ' ' ? 0.3 : 0.6
+  return w
+}
+
+/** The result rows for one tab, memoized so the long list (a batch of 500 at a time) doesn't
  * re-render for reasons that have nothing to do with it — a drag no longer
  * re-renders the parent at all (useCarousel writes the track's transform
  * straight to the DOM), but other parent-level state still can. All props
  * are referentially stable in those cases, so the memo holds. */
 const ResultList = memo(function ResultList({
   rows,
+  limit = Infinity,
+  onMore,
   tokens,
   error,
   loading,
@@ -330,11 +362,15 @@ const ResultList = memo(function ResultList({
   selected,
   selectMode,
   onToggle,
+  onHold,
   onHover,
   onNavigate,
   fromHoveredRef,
 }: {
   rows: ResolvedVerse[]
+  /** How many of `rows` are on the page; `onMore` asks for the next batch. */
+  limit?: number
+  onMore?: () => void
   /** Rows produced by the citation under the mouse, as a range over the flat
    * ref list — the whole block lights so it reads as one answer. */
   fromHoveredRef?: [number, number] | null
@@ -352,50 +388,197 @@ const ResultList = memo(function ResultList({
   /** A tap picks the row instead of opening it. */
   selectMode: boolean
   onToggle: (index: number) => void
+  /** A row held down: starts 選擇 with that row picked. */
+  onHold: (index: number) => void
   onHover: (index: number, hovering: boolean) => void
   /** After a row's link is followed — closes the drawer even when the path
    * doesn't change (another verse in the chapter on screen). */
   onNavigate?: () => void
 }) {
+  const bindHold = useLongPress(onHold)
+  const isTouch = useIsTouch()
+  // Whether a tap picks or opens is asked at the tap, not handed to every row
+  // as a prop: starting or ending the picking then re-renders no row at all,
+  // only the ones whose pick changed.
+  const picking = useRef(selectMode)
+  useLayoutEffect(() => {
+    picking.current = selectMode
+  })
+  const isPicking = useCallback(() => picking.current, [])
+  // Every block's reference column, sized to the widest label in the list (in
+  // the list's em: keyword labels are set at 0.8em, the 經節 tab's at 0.75em),
+  // with a little to spare for the estimate.
+  const labelWidth = useMemo(() => {
+    let most = 0
+    for (const r of rows) most = Math.max(most, labelEms(rowLabel(r)))
+    return most * (tokens.length > 0 ? 0.8 : 0.75) + 0.3
+  }, [rows, tokens])
   if (error) return <p className="text-base text-destructive">資料載入失敗：{error}</p>
   if (isEmpty) return hint ? <p className="text-base text-muted-foreground">{hint}</p> : null
   if (loading) return <p className="text-base text-muted-foreground">載入中…</p>
   if (rows.length === 0) return <p className="text-base text-muted-foreground">找不到符合的經節</p>
+  const shown = Math.min(limit, rows.length)
+  const chunks: number[] = []
+  for (let at = 0; at < shown; at += CHUNK) chunks.push(at)
   return (
     <div
       // Clear hover when leaving the list. Row spacing is each row's own py (not
       // a grid gap) so there's no dead strip between rows — hover always tracks
       // the row under the cursor without flicker.
       onMouseLeave={() => onHover(-1, false)}
-      className="grid grid-cols-[auto_1fr] gap-x-2 font-serif text-[length:calc(var(--reading-fs,1rem)*0.9375)] leading-relaxed"
+      style={{ '--label-w': `${labelWidth}em` } as React.CSSProperties}
+      className="font-serif text-[length:calc(var(--reading-fs,1rem)*0.9375)] leading-relaxed"
     >
-      {rows.map((r, i) => {
-        const active =
-          activeBookNo === r.bookNo && activeChapterNo === r.chapterNo && activeHl === refHl(r.ref)
-        const fromHovered =
-          fromHoveredRef != null &&
-          r.refIndex != null &&
-          r.refIndex >= fromHoveredRef[0] &&
-          r.refIndex < fromHoveredRef[1]
-        return (
-          <ResultRow
-            key={`${r.bookNo}-${r.chapterNo}-${r.verse.verse}-${i}`}
-            resolved={r}
-            highlightTokens={tokens}
-            active={active}
-            hover={hovered === i || fromHovered}
-            selected={selected.has(i)}
-            selectMode={selectMode}
-            onToggle={() => onToggle(i)}
-            sameChapter={r.bookNo === activeBookNo && r.chapterNo === activeChapterNo}
-            onHover={(h) => onHover(i, h)}
-            onNavigate={onNavigate}
-          />
-        )
-      })}
+      {chunks.map((start) => (
+        <ResultChunk
+          key={start}
+          rows={rows}
+          start={start}
+          end={Math.min(start + CHUNK, shown)}
+          last={shown}
+          tokens={tokens}
+          activeBookNo={activeBookNo}
+          activeChapterNo={activeChapterNo}
+          activeHl={activeHl}
+          hovered={hovered}
+          fromHoveredRef={fromHoveredRef}
+          selected={selected}
+          isPicking={isPicking}
+          onToggle={onToggle}
+          bindHold={bindHold}
+          noCallout={isTouch}
+          onHover={onHover}
+          onNavigate={onNavigate}
+        />
+      ))}
+      {rows.length > limit && onMore && <LoadMore key={limit} onMore={onMore} />}
     </div>
   )
 })
+
+type ChunkProps = {
+  rows: ResolvedVerse[]
+  start: number
+  end: number
+  /** How many rows the whole list shows — the very last one drops its rule. */
+  last: number
+  tokens: string[]
+  activeBookNo: number | null
+  activeChapterNo: number | null
+  activeHl: string | undefined
+  hovered: number | null
+  fromHoveredRef?: [number, number] | null
+  selected: ReadonlySet<number>
+  isPicking: () => boolean
+  onToggle: (index: number) => void
+  bindHold: ReturnType<typeof useLongPress<number>>
+  noCallout: boolean
+  onHover: (index: number, hovering: boolean) => void
+  onNavigate?: () => void
+}
+
+/** Whether anything this block shows differs between two renders: the picks
+ * and the hover are compared only over its own rows, so a pick elsewhere in
+ * the list leaves it alone. */
+function sameChunk(a: ChunkProps, b: ChunkProps): boolean {
+  for (const k of Object.keys(a) as (keyof ChunkProps)[]) {
+    if (k === 'selected' || k === 'hovered' || k === 'last') continue
+    if (a[k] !== b[k]) return false
+  }
+  const mine = (i: number | null) => i != null && i >= a.start && i < a.end
+  if ((mine(a.hovered) || mine(b.hovered)) && a.hovered !== b.hovered) return false
+  if ((a.last === a.end || b.last === b.end) && a.last !== b.last) return false
+  if (a.selected !== b.selected)
+    for (let i = a.start; i < a.end; i++) if (a.selected.has(i) !== b.selected.has(i)) return false
+  return true
+}
+
+const ResultChunk = memo(function ResultChunk({
+  rows,
+  start,
+  end,
+  last,
+  tokens,
+  activeBookNo,
+  activeChapterNo,
+  activeHl,
+  hovered,
+  fromHoveredRef,
+  selected,
+  isPicking,
+  onToggle,
+  bindHold,
+  noCallout,
+  onHover,
+  onNavigate,
+}: ChunkProps) {
+  const out: ReactNode[] = []
+  for (let i = start; i < end; i++) {
+    const r = rows[i]
+    const active =
+      activeBookNo === r.bookNo && activeChapterNo === r.chapterNo && activeHl === refHl(r.ref)
+    const fromHovered =
+      fromHoveredRef != null &&
+      r.refIndex != null &&
+      r.refIndex >= fromHoveredRef[0] &&
+      r.refIndex < fromHoveredRef[1]
+    out.push(
+      <ResultRow
+        key={`${r.bookNo}-${r.chapterNo}-${r.verse.verse}-${i}`}
+        resolved={r}
+        highlightTokens={tokens}
+        active={active}
+        hover={hovered === i || fromHovered}
+        selected={selected.has(i)}
+        isPicking={isPicking}
+        index={i}
+        isLast={i === last - 1}
+        onToggle={onToggle}
+        bindHold={bindHold}
+        noCallout={noCallout}
+        sameChapter={r.bookNo === activeBookNo && r.chapterNo === activeChapterNo}
+        onHover={onHover}
+        onNavigate={onNavigate}
+      />,
+    )
+  }
+  return (
+    // Off screen, the browser keeps the block's last measured height and skips
+    // its rows altogether (style, layout, paint) until it scrolls near. That
+    // also clips what's painted to the block, so it reaches out over the list's
+    // side padding (-mx-4 px-4): a picked row's tint runs edge to edge.
+    <div className="-mx-4 grid grid-cols-[var(--label-w)_1fr] gap-x-2 px-4 [contain-intrinsic-size:auto_4000px] [content-visibility:auto]">
+      {out}
+    </div>
+  )
+}, sameChunk)
+
+/**
+ * The foot of a list that has more to show: asks for the next batch as it comes
+ * within a screen of view. Keyed by the batch, so each one is a fresh observer —
+ * one that starts out in view (a short batch on a tall screen) reports that at
+ * once instead of waiting for a change that never comes.
+ */
+function LoadMore({ onMore }: { onMore: () => void }) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onMore()
+      },
+      { rootMargin: '0px 0px 100% 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [onMore])
+  return (
+    <div ref={ref} className="col-span-2 flex justify-center py-4 text-muted-foreground">
+      <LoaderCircle className="size-4 animate-spin" aria-label="載入更多" />
+    </div>
+  )
+}
 
 /** Favourited query strings, shown as chips while the field is empty — tap one
  * to fill it (and run the search) and get back to it faster than retyping.
@@ -605,7 +788,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       searchKeyword(
         kwRead,
         { bible: data, bibleEn, annotations, outline, showEnglish },
-        KW_RESULT_CAP,
+        Infinity,
         kwScope,
       ),
     [kwRead, data, bibleEn, annotations, outline, showEnglish, kwScope],
@@ -628,7 +811,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         ? searchKeyword(
             kwRead,
             { bible: data, bibleEn, annotations, outline, showEnglish },
-            KW_RESULT_CAP,
+            Infinity,
             kwScope,
             fold,
           )
@@ -738,12 +921,13 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
   // Stable so the memoized ResultList isn't re-rendered every swipe frame.
   const onHover = useCallback((i: number, h: boolean) => setHovered(h ? i : null), [])
 
-  // Multi-select: the copy bar's 選擇 turns it on; then a tap on a row picks it
-  // instead of opening it, and 複製 / 分享 take the picked rows. Indices into the
-  // active tab's result list; reset on tab change or query edit (so stale indices
-  // never linger).
+  // Multi-select: holding a row picks it, and while anything is picked a tap
+  // on a row picks or drops it instead of opening it; 複製 / 分享 take the
+  // picked rows. Dropping the last one ends it — there's no mode apart from the
+  // picks themselves. Indices into the active tab's result list; reset on tab
+  // change or query edit (so stale indices never linger).
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
-  const [selectMode, setSelectMode] = useState(false)
+  const selectMode = selected.size > 0
   const toggleSel = useCallback((i: number) => {
     setSelected((prev) => {
       const next = new Set(prev)
@@ -752,11 +936,26 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       return next
     })
   }, [])
-  const startSelect = useCallback(() => setSelectMode(true), [])
-  const clearSel = useCallback(() => {
-    setSelected(new Set())
-    setSelectMode(false)
+  const holdSel = useCallback((i: number) => {
+    setSelected((prev) => (prev.has(i) ? prev : new Set(prev).add(i)))
   }, [])
+  const clearSel = useCallback(() => setSelected(new Set()), [])
+  // How many keyword rows are on the page; back to one batch for a new search.
+  const [kwLimit, setKwLimit] = useState(KW_PAGE)
+  const kwScopeKey = `${kwRead}\u0000${kwScope}`
+  const [prevKwScopeKey, setPrevKwScopeKey] = useState(kwScopeKey)
+  if (prevKwScopeKey !== kwScopeKey) {
+    setPrevKwScopeKey(kwScopeKey)
+    setKwLimit(KW_PAGE)
+  }
+  const moreKw = useCallback(() => setKwLimit((l) => l + KW_PAGE), [])
+  // The book rail runs over every book that has a match; one past the rows on
+  // the page brings in everything up to it (and a batch more) to land on.
+  const reachKwBook = (bookNo: number) => {
+    const at = kwResult.rows.findIndex((r) => r.bookNo === bookNo)
+    if (at >= 0) setKwLimit((l) => Math.max(l, at + KW_PAGE))
+  }
+
   // Reset the selection when the active tab or its query changes — stale indices
   // would point at the wrong rows. Done during render (React's "adjust state when
   // an input changes" pattern), not an effect.
@@ -765,7 +964,6 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
   if (prevSelScope !== selScope) {
     setPrevSelScope(selScope)
     setSelected(new Set())
-    setSelectMode(false)
   }
 
   // Tokens the keyword search highlights inside its result rows — always derived
@@ -869,10 +1067,10 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       total={kwResult.total}
       selected={tab === 'kw' ? selected : EMPTY_SELECTION}
       selectMode={tab === 'kw' && selectMode}
-      onStartSelect={startSelect}
       onClear={clearSel}
       scrollKey={`lookup:kw:${kw}`}
       active={tab === 'kw'}
+      onReachBook={reachKwBook}
     >
       {/* Below the input's own bordered box, not inside it — these are
        * results-area content (an alternate empty state), not input chrome. */}
@@ -915,6 +1113,8 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       <GlossaryCards query={bySound ? (soundWords[0] ?? kwRead) : kwRead} onNavigate={onNavigate} />
       <ResultList
         rows={kwResult.rows}
+        limit={kwLimit}
+        onMore={moreKw}
         tokens={kwTokens}
         error={error}
         loading={!data}
@@ -927,6 +1127,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         selected={tab === 'kw' ? selected : EMPTY_SELECTION}
         selectMode={tab === 'kw' && selectMode}
         onToggle={toggleSel}
+        onHold={holdSel}
         onHover={onHover}
         onNavigate={onNavigate}
       />
@@ -949,7 +1150,6 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       total={resolvedRefs.length}
       selected={tab === 'ref' ? selected : EMPTY_SELECTION}
       selectMode={tab === 'ref' && selectMode}
-      onStartSelect={startSelect}
       onClear={clearSel}
       scrollKey={`lookup:ref:${q}`}
       active={tab === 'ref'}
@@ -979,6 +1179,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         selected={tab === 'ref' ? selected : EMPTY_SELECTION}
         selectMode={tab === 'ref' && selectMode}
         onToggle={toggleSel}
+        onHold={holdSel}
         onHover={onHover}
         onNavigate={onNavigate}
       />
@@ -1069,10 +1270,10 @@ function SearchTabPanel({
   total,
   selected,
   selectMode,
-  onStartSelect,
   onClear,
   scrollKey,
   active,
+  onReachBook,
 }: {
   input: ReactNode
   children: ReactNode
@@ -1080,7 +1281,6 @@ function SearchTabPanel({
   total: number
   selected: ReadonlySet<number>
   selectMode: boolean
-  onStartSelect: () => void
   onClear: () => void
   /** Remembers this tab's scroll under this key, so leaving the phone's /search
    * page into a verse and coming back lands where the reader left the list.
@@ -1090,6 +1290,8 @@ function SearchTabPanel({
   /** True when this is the visible tab — only then is the book rail mounted, so
    * the two tabs (both mounted on mobile) don't stack two rails. */
   active: boolean
+  /** The rail was dragged to a book whose rows aren't on the page yet. */
+  onReachBook?: (bookNo: number) => void
 }) {
   // Touch, not width: the rail is a drag, so a tablet wants it even at the
   // desktop layout where the panel sits in the sidebar — the same test the
@@ -1134,13 +1336,12 @@ function SearchTabPanel({
               total={total}
               selected={selected}
               selectMode={selectMode}
-              onStartSelect={onStartSelect}
               onClear={onClear}
             />
           </div>
         </ScrollBody>
         {active && isTouch && books.length > 0 && (
-          <BookRail books={books} scrollRef={scrollRef} />
+          <BookRail books={books} scrollRef={scrollRef} onMissing={onReachBook} />
         )}
       </div>
     </div>
@@ -1152,48 +1353,22 @@ function SearchTabPanel({
  * taller, and two picked rows in a row stay apart. */
 const PICKED_ROW_CLS = cn(PICKED_TINT_CLS, '[clip-path:inset(2px_-100vmax)]')
 
-/** The pick mark on a row: an empty ring, or filled with a check. Always in the
- * row, so entering and leaving 選擇 can animate — it opens from no width to its
- * own as the mode starts, and the reference slides over to make room. The check
- * is always there too, only faded and shrunk when unpicked: a ring that gained
- * content when picked moved its baseline, and jumped. */
-function SelectDot({ shown, on }: { shown: boolean; on: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        // Not align-middle: that centres on the x-height of Latin lowercase,
-        // which sits low beside CJK and digits. The ring (1.1em) is lifted so its
-        // centre meets theirs, about 0.38em above the baseline.
-        'inline-flex overflow-hidden transition-[max-width,margin,opacity] duration-200 ease-out',
-        shown ? 'mr-1.5 max-w-[1.2em] opacity-100' : 'mr-0 max-w-0 opacity-0',
-      )}
-    >
-      <span
-        className={cn(
-          'inline-flex size-[1.1em] shrink-0 items-center justify-center rounded-full border transition-colors duration-150',
-          on ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/50',
-        )}
-      >
-        <Check
-          className={cn(
-            'size-[0.75em] [stroke-width:3] transition-[opacity,transform] duration-150',
-            on ? 'scale-100 opacity-100' : 'scale-50 opacity-0',
-          )}
-        />
-      </span>
-    </span>
-  )
-}
-
-function ResultRow({
+/** One result row. Memoized, with the index and the list's own (stable)
+ * callbacks passed rather than closures made per row, so a pick, a hover or
+ * another batch arriving re-renders only the rows it changed — not every row
+ * of a list thousands long. */
+const ResultRow = memo(function ResultRow({
   resolved,
   highlightTokens: hlTokens,
   active,
   hover,
   selected,
-  selectMode,
+  isPicking,
+  index,
+  isLast,
   onToggle,
+  bindHold,
+  noCallout,
   sameChapter,
   onHover,
   onNavigate,
@@ -1206,31 +1381,30 @@ function ResultRow({
   active: boolean
   hover: boolean
   selected: boolean
-  selectMode: boolean
-  onToggle: () => void
+  /** Whether rows are being picked right now — a tap then picks this one. */
+  isPicking: () => boolean
+  /** This row's place in the list, handed back to the callbacks below. */
+  index: number
+  /** The list's final row, which has no rule under it. */
+  isLast: boolean
+  onToggle: (index: number) => void
+  /** useLongPress's binder — holding a row picks it. */
+  bindHold: ReturnType<typeof useLongPress<number>>
+  /** On a touch screen a hold picks the row, so it mustn't also bring up the
+   * system's text selection or link menu. */
+  noCallout: boolean
   /** The row points into the chapter already on screen. */
   sameChapter: boolean
-  onHover: (hovering: boolean) => void
+  onHover: (index: number, hovering: boolean) => void
   onNavigate?: () => void
 }) {
+  const hold = bindHold(index)
   // Keyword rows open to the whole text on a tap (see below).
   const [open, setOpen] = useState(false)
-  const { bookNo, chapterNo, verse, enText, noteToShow, noteOnly, outlineTitle, outlineMarker } =
+  const { bookNo, chapterNo, verse, enText, noteToShow, outlineTitle } =
     resolved
-  const abbrev = BOOK_ABBREV[bookNo] ?? ''
-  // Direct-note rows tag the label with the note number — 「啟21:23註1」 — so
-  // the left column matches what the user typed in the input. An outline row's
-  // label is its place in the outline (「創 綱目 四」), not a chapter:verse —
-  // that's what identifies a heading, the verse is just where it happens to land.
-  const label =
-    noteOnly && noteToShow
-      ? `${abbrev}${chapterNo}:${verse.verse}註${noteToShow.n}`
-      : outlineTitle
-        ? `${abbrev} 綱目 ${outlineMarker}`
-        : `${abbrev}${chapterNo}:${verse.verse}`
+  const label = rowLabel(resolved)
   const lit = active || hover
-  // In 選擇 mode a row shows whether it's picked, ahead of its reference.
-  const pick = <SelectDot shown={selectMode} on={selected} />
 
   // Each row is a real link, so it opens in a new tab / shows the link menu like
   // any other. Into the chapter already on screen, skip the router's
@@ -1245,14 +1419,14 @@ function ResultRow({
   const linkProps = {
     ...navProps,
     onClick: (e: React.MouseEvent) => {
-      if (selectMode) {
+      if (isPicking()) {
         e.preventDefault()
-        onToggle()
+        onToggle(index)
         return
       }
       onNavigate?.()
     },
-    onMouseEnter: () => onHover(true),
+    onMouseEnter: () => onHover(index, true),
     // The book rail scrolls to a book by its first data-book row (results are
     // in canonical order).
     'data-book': bookNo,
@@ -1275,7 +1449,7 @@ function ResultRow({
         at = enAt
       }
     }
-    const toggle = () => (selectMode ? onToggle() : setOpen(!open))
+    const toggle = () => (isPicking() ? onToggle(index) : setOpen(!open))
     return (
       // A tap opens the row to the whole verse (or note, heading) and closes it
       // again; the reference is the link into the chapter.
@@ -1285,6 +1459,7 @@ function ResultRow({
         aria-expanded={open}
         data-book={bookNo}
         data-picked={selected || undefined}
+        {...hold}
         onClick={toggle}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -1292,12 +1467,14 @@ function ResultRow({
             toggle()
           }
         }}
-        onMouseEnter={() => onHover(true)}
+        onMouseEnter={() => onHover(index, true)}
         className={cn(
-          // Ring, reference and text on one centre line — they're three sizes, and
+          // Reference and text on one centre line — they're two sizes, and
           // a shared baseline left each sitting at a different height. Opened to
           // several lines, the reference stays level with the first.
-          'col-span-2 grid cursor-pointer grid-cols-subgrid gap-x-4 border-b border-border/60 py-2.5 last:border-b-0',
+          'col-span-2 grid cursor-pointer grid-cols-subgrid gap-x-4 border-b border-border/60 py-2.5',
+          isLast && 'border-b-0',
+          noCallout && 'select-none [-webkit-touch-callout:none]',
           open ? 'items-start' : 'items-center',
           // A picked row is a band of its own: no rule under it, nor under the
           // row above (the one that would run along its top edge).
@@ -1309,9 +1486,9 @@ function ResultRow({
           {...navProps}
           onClick={(e) => {
             e.stopPropagation()
-            if (selectMode) {
+            if (isPicking()) {
               e.preventDefault()
-              onToggle()
+              onToggle(index)
               return
             }
             onNavigate?.()
@@ -1324,7 +1501,6 @@ function ResultRow({
             !lit && 'opacity-90',
           )}
         >
-          {pick}
           {label}
         </Link>
         <div
@@ -1355,8 +1531,10 @@ function ResultRow({
   return (
     <Link
       {...linkProps}
+      {...hold}
       className={cn(
         'col-span-2 grid grid-cols-subgrid items-baseline py-[0.3125rem]',
+        noCallout && 'select-none [-webkit-touch-callout:none]',
         selected && PICKED_ROW_CLS,
       )}
     >
@@ -1367,7 +1545,6 @@ function ResultRow({
           lit ? 'text-foreground' : 'text-muted-foreground',
         )}
       >
-        {pick}
         {label}
       </span>
       <div>
@@ -1412,7 +1589,7 @@ function ResultRow({
       </div>
     </Link>
   )
-}
+})
 
 /** Bottom action bar for the results. Copies / shares every result, or — after
  * 選擇 — the rows picked. The language (中文 / 英文 / 中英文) is a setting, so 複製 / 分享 are
@@ -1423,15 +1600,13 @@ function CopyAllBar({
   total,
   selected,
   selectMode,
-  onStartSelect,
   onClear,
 }: {
   resolved: ResolvedVerse[]
   total: number
   selected: ReadonlySet<number>
-  /** Picking rows: 複製 / 分享 act on the picked ones, 選擇 again leaves the mode. */
+  /** Picking rows: 複製 / 分享 act on the picked ones, ✕ drops them all. */
   selectMode: boolean
-  onStartSelect: () => void
   onClear: () => void
 }) {
   const [cite] = useLocalStorage<CiteFormat>('rcv/cite-format', DEFAULT_CITE_FORMAT)
@@ -1483,31 +1658,23 @@ function CopyAllBar({
             : `共 ${total} 節`}
       </span>
       <div className="ml-auto flex items-center gap-2">
-        {/* A toggle: lit while picking, tapped again to stop — so no ✕ beside it. */}
-        <button
-          type="button"
-          onClick={selectMode ? onClear : onStartSelect}
-          aria-pressed={selectMode}
-          className={cn(
-            ACTION_BAR_BTN,
-            // Pressed in, not a filled call to action: the same pill in a tint.
-            selectMode && 'bg-primary/15 text-primary ring-1 ring-primary/40 ring-inset hover:bg-primary/20',
-          )}
-        >
-          選擇
-        </button>
         {/* Copying everything only while it's a reasonable amount — a copy of
-         * hundreds of verses would choke the clipboard / share sheet; 選擇 is
-         * the way to take some of them. */}
+         * hundreds of verses would choke the clipboard / share sheet; holding
+         * a row and picking is the way to take some of them. */}
         {(selectMode || resolved.length <= COPY_ALL_MAX) && (
           <>
-            <button type="button" onClick={share} disabled={selectMode && selected.size === 0} className={ACTION_BAR_BTN}>
+            <button type="button" onClick={share} className={ACTION_BAR_BTN}>
               分享
             </button>
-            <button type="button" onClick={copy} disabled={selectMode && selected.size === 0} className={ACTION_BAR_BTN}>
+            <button type="button" onClick={copy} className={ACTION_BAR_BTN}>
               複製
             </button>
           </>
+        )}
+        {selectMode && (
+          <button type="button" onClick={onClear} aria-label="取消選擇" className={ACTION_BAR_BTN_GHOST}>
+            <X className="size-4" />
+          </button>
         )}
       </div>
     </div>
