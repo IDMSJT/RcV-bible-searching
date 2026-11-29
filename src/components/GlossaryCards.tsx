@@ -58,7 +58,7 @@ function GlossaryCardList({ query, onNavigate }: { query: string; onNavigate?: (
   const shown = all ? entries : entries.slice(0, MAX_CARDS)
   const hidden = entries.length - shown.length
   return (
-    <div className="mb-2 flex flex-col gap-2">
+    <div className="mt-2 mb-2 flex flex-col gap-2">
       {shown.map((e) => (
         <GlossaryCard key={e.term} entry={e} onNavigate={onNavigate} />
       ))}

@@ -594,7 +594,7 @@ function SavedQueriesList({
 }) {
   if (queries.length === 0) return null
   return (
-    <div className="-mt-2 flex flex-col">
+    <div className="flex flex-col">
       {queries.map((q) => (
         // Overlaid remove button, not nested in the pick button — same reason
         // as the catalog's history rows: a press on the corner is the remove
