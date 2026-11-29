@@ -3,10 +3,57 @@ import { Drawer as DrawerPrimitive } from "vaul"
 
 import { cn } from "@/lib/utils"
 
+/** vaul's exit, in ms: how long a closing drawer is still mounted. */
+const EXIT_MS = 500
+
+let freeTimer: number | undefined
+/**
+ * Give the page back the moment a drawer starts to close, not when its exit
+ * animation ends.
+ *
+ * A modal drawer locks the page for as long as it's mounted, and that includes
+ * vaul's half-second slide out — long enough to feel like the page froze. Two
+ * locks: taps (Radix sets pointer-events: none on <body>; the stylesheet lifts
+ * it while a drawer's state is closed, see index.css) and scrolling
+ * (react-remove-scroll cancels every touchmove / wheel that reaches the
+ * document from outside the drawer). For the second, the page's own scroll
+ * gestures are stopped at #root for the length of the exit — after React has
+ * seen them there, before the lock can — so the browser goes on to scroll.
+ */
+function freePageWhileClosing() {
+  const root = document.getElementById("root")
+  if (!root) return
+  const pass = (e: Event) => e.stopPropagation()
+  window.clearTimeout(freeTimer)
+  for (const type of ["touchmove", "wheel"]) root.addEventListener(type, pass, { passive: true })
+  freeTimer = window.setTimeout(() => {
+    for (const type of ["touchmove", "wheel"]) root.removeEventListener(type, pass)
+  }, EXIT_MS + 50)
+}
+
 function Drawer({
+  open,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />
+  // A drawer closed from outside (its open prop) frees the page too, not only
+  // one closed from within (onOpenChange).
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (wasOpen && !open) freePageWhileClosing()
+  }
+  return (
+    <DrawerPrimitive.Root
+      data-slot="drawer"
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) freePageWhileClosing()
+        onOpenChange?.(o)
+      }}
+      {...props}
+    />
+  )
 }
 
 function DrawerTrigger({

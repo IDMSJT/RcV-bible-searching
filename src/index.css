@@ -177,6 +177,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A drawer on its way out no longer holds the page's taps: Radix keeps
+ * pointer-events: none on <body> until the exit animation ends. The scroll
+ * half of the lock is lifted in components/ui/drawer.tsx. */
+body:has([data-vaul-drawer][data-state='closed']) {
+  pointer-events: auto !important;
+}
+
 @media print {
   /* Always print in the light palette on white paper — regardless of dark mode.
    * Overriding the tokens under both :root and .dark means dark-mode users get
