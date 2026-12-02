@@ -48,6 +48,10 @@ export function initAnalytics(): void {
     window.matchMedia?.('(display-mode: standalone)').matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   window.gtag('set', 'user_properties', { app_mode: standalone ? 'installed' : 'browser' })
+  // Which build sent each event: an installed copy keeps running its old build
+  // until the reader takes the update, so a report can't otherwise tell what's
+  // already fixed from what the field hasn't picked up yet.
+  window.gtag('set', { app_ver: __APP_VERSION__ })
   const s = document.createElement('script')
   s.async = true
   s.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`
