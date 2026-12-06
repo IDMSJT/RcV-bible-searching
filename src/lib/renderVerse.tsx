@@ -370,8 +370,11 @@ function VersePreview({
     // whose labels line up, verse text flowing in the rest.
     <div
       ref={innerRef}
-      // stopPropagation keeps a tap in here off the card's own select handler.
-      onPointerDown={(e) => e.stopPropagation()}
+      // stopPropagation keeps a tap in here off the card's own select handler,
+      // and data-no-hold a press-and-hold off the card's hold (useLongPress).
+      // The press itself is left to travel: a drawer starts its drag-to-close
+      // from it.
+      data-no-hold
       onClick={(e) => e.stopPropagation()}
       className={cn(
         // clear-both: the dismiss button floats inside the paragraph above, and
@@ -781,8 +784,9 @@ export function RefBody({
               role="button"
               tabIndex={0}
               // The card itself may select the note on tap (and lookup rows
-              // navigate) — keep both off this ref.
-              onPointerDown={(e) => e.stopPropagation()}
+              // navigate) — keep both off this ref. A hold too (data-no-hold);
+              // the press itself still travels, for a drawer's drag-to-close.
+              data-no-hold
               onClick={(e) => {
                 e.stopPropagation()
                 checkedRef.current = null
@@ -893,6 +897,9 @@ export function CrossRefCard({
   bookNo,
   chapterNo,
   onClose,
+  selected,
+  onSelect,
+  plain,
   open,
   onOpen,
 }: {
@@ -903,6 +910,11 @@ export function CrossRefCard({
   bookNo: number
   chapterNo: number
   onClose?: (m: string) => void
+  /** Picked for copying, and the tap that picks it — as on the note card. */
+  selected?: boolean
+  onSelect?: (m: string) => void
+  /** A row of a list rather than a card — see NoteCard. */
+  plain?: boolean
   /** Which citation inside this card is open. Omitted, the card keeps its own
    * — a caller passes these only to hold the choice somewhere that outlives the
    * card, such as the chapter's saved state. */
@@ -916,26 +928,65 @@ export function CrossRefCard({
       // in here is aimed at the card, so it stops here. (The note card gets this
       // from the handler that selects it; this one has nothing else to do, so it
       // has to say so.) Citations inside stop their own clicks and still work.
-      onClick={(e) => e.stopPropagation()}
-      className="space-y-2 rounded-md bg-muted/40 px-3 py-2 text-muted-foreground"
+      onClick={(e) => {
+        e.stopPropagation()
+        onSelect?.(r.m)
+      }}
+      className={
+        plain
+          ? PLAIN_ROW_CLS
+          : 'space-y-2 rounded-md px-3 py-2 ' +
+            (selected ? 'bg-blue-500/14 text-foreground dark:bg-blue-400/18' : 'bg-muted/40 text-muted-foreground')
+      }
     >
-      <RefBody
-        paragraphs={[r.refs]}
-        kind="list"
-        bookNo={bookNo}
-        chapterNo={chapterNo}
-        open={open}
-        onOpen={onOpen}
-        marker={
-          <>
-            {onClose && <CloseButton onClose={() => onClose(r.m)} label={`關閉串珠 ${r.m}`} />}
-            <sup className="px-0.5 text-[0.75em] font-sans font-medium tabular-nums text-destructive select-none">
-              {r.m}
-            </sup>
-          </>
-        }
-      />
+      {plain ? (
+        <>
+          <PlainMarker>{r.m}</PlainMarker>
+          <div className="min-w-0 space-y-2">
+            <RefBody
+              paragraphs={[r.refs]}
+              kind="list"
+              bookNo={bookNo}
+              chapterNo={chapterNo}
+              open={open}
+              onOpen={onOpen}
+            />
+          </div>
+        </>
+      ) : (
+        <RefBody
+          paragraphs={[r.refs]}
+          kind="list"
+          bookNo={bookNo}
+          chapterNo={chapterNo}
+          open={open}
+          onOpen={onOpen}
+          marker={
+            <>
+              {onClose && <CloseButton onClose={() => onClose(r.m)} label={`關閉串珠 ${r.m}`} />}
+              <sup className="px-0.5 text-[0.75em] font-sans font-medium tabular-nums text-destructive select-none">
+                {r.m}
+              </sup>
+            </>
+          }
+        />
+      )}
     </li>
+  )
+}
+
+/** A plain (list) row: the marker in a column of its own, as wide as the reading
+ * page's verse-number column (minmax(1.3125em, auto)), so the markers line up
+ * down the list and the text starts where a verse's does. */
+const PLAIN_ROW_CLS = 'grid grid-cols-[minmax(1.3125em,auto)_1fr] gap-x-2 py-2.5 text-foreground/85'
+
+/** A plain row's marker, right-aligned in its column. At 0.75em the line height
+ * is 1.625 / 0.75 so it sits level with the first line of the text beside it. */
+function PlainMarker({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <span className="text-right font-sans text-[0.75em] font-medium leading-[2.1667] tabular-nums text-destructive select-none">
+      {children}
+    </span>
   )
 }
 
@@ -990,6 +1041,7 @@ export function NoteCard({
   highlighted,
   selected,
   onSelect,
+  plain,
   open,
   onOpen,
 }: {
@@ -1001,6 +1053,9 @@ export function NoteCard({
   highlighted?: boolean
   selected?: boolean
   onSelect?: (n: number) => void
+  /** A row of a list rather than a card: no box of its own, so whoever lists
+   * it draws the rules between rows and the picked / highlighted tints. */
+  plain?: boolean
   /** Which citation inside this card is open — see CrossRefCard. */
   open?: Open | null
   onOpen?: (open: Open | null) => void
@@ -1012,10 +1067,8 @@ export function NoteCard({
   return (
     <li
       data-note={verse != null ? `${verse}:${n.n}` : undefined}
-      // stopPropagation on pointerdown keeps the surrounding verse's long-press
-      // from firing; onClick selects the note (ref links inside stop their own
-      // propagation, so they still navigate).
-      onPointerDown={onSelect ? (e) => e.stopPropagation() : undefined}
+      // onClick selects the note (ref links inside stop their own propagation,
+      // so they still navigate).
       onClick={
         onSelect
           ? (e) => {
@@ -1027,29 +1080,46 @@ export function NoteCard({
       // No select-none: the body is selectable so a reader can copy part of a
       // note the same way they copy part of a verse.
       className={
-        'space-y-2 rounded-md px-3 py-2 ' +
-        (selected
-          ? 'bg-blue-500/14 text-foreground dark:bg-blue-400/18'
-          : highlighted
-            ? 'bg-highlight/25 text-foreground'
-            : 'bg-muted/40 text-muted-foreground')
+        plain
+          ? PLAIN_ROW_CLS
+          : 'space-y-2 rounded-md px-3 py-2 ' +
+            (selected
+              ? 'bg-blue-500/14 text-foreground dark:bg-blue-400/18'
+              : highlighted
+                ? 'bg-highlight/25 text-foreground'
+                : 'bg-muted/40 text-muted-foreground')
       }
     >
-      <RefBody
-        paragraphs={paras}
-        bookNo={bookNo}
-        chapterNo={chapterNo}
-        open={open}
-        onOpen={onOpen}
-        marker={
-          <>
-            {onClose && <CloseButton onClose={() => onClose(n.n)} label={`關閉註釋 ${n.n}`} />}
-            <sup className="px-0.5 text-[0.75em] font-sans font-medium tabular-nums text-destructive select-none">
-              {n.n}
-            </sup>
-          </>
-        }
-      />
+      {plain ? (
+        <>
+          <PlainMarker>{n.n}</PlainMarker>
+          <div className="min-w-0 space-y-2">
+            <RefBody
+              paragraphs={paras}
+              bookNo={bookNo}
+              chapterNo={chapterNo}
+              open={open}
+              onOpen={onOpen}
+            />
+          </div>
+        </>
+      ) : (
+        <RefBody
+          paragraphs={paras}
+          bookNo={bookNo}
+          chapterNo={chapterNo}
+          open={open}
+          onOpen={onOpen}
+          marker={
+            <>
+              {onClose && <CloseButton onClose={() => onClose(n.n)} label={`關閉註釋 ${n.n}`} />}
+              <sup className="px-0.5 text-[0.75em] font-sans font-medium tabular-nums text-destructive select-none">
+                {n.n}
+              </sup>
+            </>
+          }
+        />
+      )}
     </li>
   )
 }

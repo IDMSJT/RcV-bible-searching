@@ -31,11 +31,51 @@ function freePageWhileClosing() {
   }, EXIT_MS + 50)
 }
 
+/** How near the screen's side a touch must start to be the phone's own swipe
+ * back — the same strip the reading carousel leaves alone (useCarousel). */
+const EDGE = 24
+
+let edgeTouch = false
+const onEdgeStart = (e: TouchEvent) => {
+  const x = e.touches[0]?.clientX ?? EDGE
+  edgeTouch = x < EDGE || x > window.innerWidth - EDGE
+}
+const onEdgeMove = (e: TouchEvent) => {
+  if (edgeTouch) e.stopPropagation()
+}
+let edgeUsers = 0
+/**
+ * Leave a swipe from the screen's side to the phone while a drawer is up.
+ *
+ * The drawer's scroll lock (react-remove-scroll, listening on the document)
+ * cancels every touchmove it doesn't own, and the browser's swipe back is one
+ * of them — so with a drawer open the page couldn't be swiped back. A touch
+ * that starts at the edge is stopped on the window, in the capture phase,
+ * before the lock can see it; nothing in the app pages on an edge touch, and
+ * pointer events (vaul's own drag) aren't touched.
+ */
+function useEdgeSwipeBack(open: boolean | undefined) {
+  React.useEffect(() => {
+    if (!open) return
+    if (edgeUsers++ === 0) {
+      window.addEventListener("touchstart", onEdgeStart, { capture: true, passive: true })
+      window.addEventListener("touchmove", onEdgeMove, { capture: true, passive: true })
+    }
+    return () => {
+      if (--edgeUsers === 0) {
+        window.removeEventListener("touchstart", onEdgeStart, { capture: true })
+        window.removeEventListener("touchmove", onEdgeMove, { capture: true })
+      }
+    }
+  }, [open])
+}
+
 function Drawer({
   open,
   onOpenChange,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
+  useEdgeSwipeBack(open)
   // A drawer closed from outside (its open prop) frees the page too, not only
   // one closed from within (onOpenChange).
   const [wasOpen, setWasOpen] = React.useState(open)
@@ -101,7 +141,7 @@ function DrawerContent({
       <DrawerPrimitive.Content
         data-slot="drawer-content"
         className={cn(
-          "group/drawer-content fixed z-50 flex h-auto flex-col border-border bg-popover text-sm text-popover-foreground data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:border-l data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm data-[vaul-drawer-direction=right]:sm:max-w-sm data-[vaul-drawer-direction=bottom]:overflow-hidden data-[vaul-drawer-direction=bottom]:rounded-t-xl",
+          "group/drawer-content fixed z-50 flex h-auto flex-col border-border bg-popover text-sm text-popover-foreground data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:border-l data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm data-[vaul-drawer-direction=right]:sm:max-w-sm data-[vaul-drawer-direction=bottom]:overflow-hidden",
           className
         )}
         {...props}

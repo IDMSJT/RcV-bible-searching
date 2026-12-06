@@ -98,6 +98,11 @@ declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
   }
+  interface HistoryState {
+    /** The reader has opened or closed the verse drawer on this history entry,
+     * so a ?hl= note link mustn't open it again on the way back. */
+    sheetSeen?: boolean
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

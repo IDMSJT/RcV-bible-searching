@@ -33,17 +33,9 @@ export const Route = createRootRoute({
 
 type SidebarMode = 'catalog' | 'lookup' | 'compose' | 'settings'
 
-// Vaul snap points keyed by mode. Catalog / lookup / compose only have a
-// single snap at full. Settings is short content (slider, theme toggle) so
-// it opens at 0.7 and can be pulled to full if the user wants room.
+// Vaul snap points: every panel, settings included, opens at full height and
+// has no other stop.
 const DRAWER_SNAPS_FULL: (number | string)[] = [1]
-const DRAWER_SNAPS_SETTINGS: (number | string)[] = [0.7, 1]
-function snapsFor(mode: SidebarMode): (number | string)[] {
-  return mode === 'settings' ? DRAWER_SNAPS_SETTINGS : DRAWER_SNAPS_FULL
-}
-function initialSnapFor(mode: SidebarMode): number {
-  return mode === 'settings' ? 0.7 : 1
-}
 
 function RootComponent() {
   const location = useLocation()
@@ -213,10 +205,10 @@ function RootComponent() {
     [setHistory],
   )
 
-  // Reset the drawer snap whenever the displayed panel changes — settings
-  // opens at half, everything else at full. Vaul animates between snaps.
+  // Reset the drawer snap whenever the displayed panel changes. Vaul animates
+  // between snaps.
   useEffect(() => {
-    setDrawerSnap(initialSnapFor(effectiveMode))
+    setDrawerSnap(1)
   }, [effectiveMode])
 
   // Saved mode is tightly coupled to the route: 'compose' iff we're on
@@ -663,7 +655,7 @@ function RootComponent() {
           if (!o && lastPointerInNavRef.current) return
           if (!o) closeDrawer()
         }}
-        snapPoints={snapsFor(effectiveMode)}
+        snapPoints={DRAWER_SNAPS_FULL}
         activeSnapPoint={drawerSnap}
         setActiveSnapPoint={setDrawerSnap}
         // Vaul's default input-focus repositioning tugs the drawer up to keep
@@ -684,13 +676,8 @@ function RootComponent() {
             } as CSSProperties
           }
           className={cn(
-            'h-[100dvh] pb-[calc(var(--nav-h)-1px)] transition-[border-radius] duration-200 md:hidden',
-            // Square off the top once the sheet stands at full height: a rounded
-            // corner there sits against the screen edge, where it reads as a gap
-            // rather than as the lip of a sheet. Written in the same
-            // data-direction variant the radius comes from, or the base rule
-            // outranks it.
-            drawerSnap === 1 && 'snap-full data-[vaul-drawer-direction=bottom]:rounded-t-none',
+            'h-[100dvh] pb-[calc(var(--nav-h)-1px)] md:hidden',
+            drawerSnap === 1 && 'snap-full',
           )}
           // The scanner is opened from in here but rendered on the body, so to
           // a modal drawer every tap in it reads as a tap outside — which

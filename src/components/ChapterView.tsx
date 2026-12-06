@@ -6,10 +6,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import {
   useBible,
@@ -35,16 +34,8 @@ import {
   type CitePosition,
   type CopyLang,
 } from '@/lib/cite'
-import {
-  renderMarkedText,
-  sliceMarks,
-  CardList,
-  NoteCard,
-  CrossRefCard,
-  type MarkersAt,
-} from '@/lib/renderVerse'
-import { emptyOpenState, parseOpen, serializeOpen, type OpenState } from '@/lib/openState'
-import type { Open } from '@/lib/renderVerse'
+import { renderMarkedText, sliceMarks, type MarkersAt } from '@/lib/renderVerse'
+import { VerseNotesDrawer, type VerseSheet } from '@/components/VerseNotesDrawer'
 import { OutlineLabel } from '@/components/OutlineLabel'
 import { ScrollBody } from '@/components/ScrollBody'
 import { rememberScroll } from '@/lib/scrollMemory'
@@ -54,10 +45,12 @@ import {
   ACTION_BAR_BTN_PRIMARY,
   ACTION_BAR_BTN_GHOST,
   PICKED_TINT_CLS,
+  LINKED_TINT_CLS,
 } from '@/lib/chrome'
 import type { HlItem } from '@/lib/highlight'
 import { REVEAL_GAP, revealInScroll } from '@/lib/revealInScroll'
 import { useIsTouch } from '@/lib/useIsTouch'
+import { useLongPress } from '@/lib/useLongPress'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { displayText } from '@/lib/zhScript'
 import { trackCopy, trackOpenNote } from '@/lib/analytics'
@@ -177,49 +170,6 @@ function summarizeSelection(verseSet: Set<number>, noteSet: Set<string>): string
   return entries.map((e) => e.text).join('，')
 }
 
-/** The most markers the corpus puts at one position, and so the most cards one
- * tap can open. Anything above this is the reader expanding the chapter, or a
- * link arriving with a set of its own, and there is nowhere single to go. */
-const MOST_AT_ONE_POSITION = 4
-
-/**
- * Bring into view whatever a tap on a marker just opened.
- *
- * Only when it isn't already there: a card that opened in plain sight must not
- * make the page jump. One taller than the panel is aligned to the top rather
- * than the bottom, so it starts where it will be read from.
- *
- * Notes and cross-references are watched together rather than one hook each.
- * A marker written 「1ab」 opens both kinds at once, and two effects would each
- * scroll to their own card; taken together they are one block to land on.
- *
- * What opened is read from the change in the sets rather than reported by the
- * tap: a ref written in a callback is a ref written during render, as far as
- * the rules go, and this needs no extra signal.
- */
-function useRevealOnOpen(
-  panelRef: RefObject<HTMLDivElement | null>,
-  notes: Set<string>,
-  refs: Set<string>,
-): void {
-  const shown = useRef({ notes, refs })
-  useLayoutEffect(() => {
-    const before = shown.current
-    shown.current = { notes, refs }
-    const opened = [
-      ...[...notes].filter((k) => !before.notes.has(k)).map((k) => `[data-note="${k}"]`),
-      ...[...refs].filter((k) => !before.refs.has(k)).map((k) => `[data-crossref="${k}"]`),
-    ]
-    if (opened.length === 0 || opened.length > MOST_AT_ONE_POSITION) return
-    const panel = panelRef.current
-    if (!panel) return
-    const els = opened
-      .map((sel) => panel.querySelector<HTMLElement>(sel))
-      .filter((el): el is HTMLElement => el != null)
-    revealInScroll(els)
-  }, [notes, refs, panelRef])
-}
-
 export function ChapterView({
   bookNo,
   chapterNo,
@@ -324,192 +274,68 @@ export function ChapterView({
     return s
   }, [highlights, chapterNotes])
 
-  // Persist the open-footnote set per chapter in sessionStorage so navigating
-  // to a referenced verse and pressing 「back」 (or hitting refresh) returns
-  // you to the same expanded state. Initial state is read synchronously from
-  // storage to avoid the first-render race where a write-on-change effect
-  // would clobber the saved set with the empty initial state. Highlighted
-  // notes from hl are unioned in so an inbound 「?hl=…:N」 link auto-expands
-  // that body.
-  const openKey = `rcv/open/${bookNo}/${chapterNo}`
-  // Read the whole of a chapter's open state. The cards and the citations
-  // inside them share one entry each, so there is nothing to keep in step.
-  const readOpen = useCallback((key: string): OpenState => {
-    try {
-      const saved = sessionStorage.getItem(key)
-      if (saved) return parseOpen(JSON.parse(saved))
-    } catch {
-      /* malformed JSON — start fresh */
-    }
-    return emptyOpenState()
-  }, [])
-  const readStorage = useCallback((key: string) => readOpen(key).notes, [readOpen])
-  // Write one part back, reading the rest from what is stored rather than from
-  // state: each caller knows only the part it changed, and sessionStorage is
-  // synchronous, so the store itself is the one place they can all agree on.
-  const persist = useCallback(
-    (part: Partial<OpenState>) => {
-      const next = { ...readOpen(openKey), ...part }
-      const list = serializeOpen(next)
-      if (list.length > 0) sessionStorage.setItem(openKey, JSON.stringify(list))
-      else sessionStorage.removeItem(openKey)
-    },
-    [openKey, readOpen],
-  )
-  const [expandedNotes, setExpandedNotes] = useState<Set<string>>(() => {
-    const initial = readOpen(`rcv/open/${bookNo}/${chapterNo}`).notes
-    for (const k of noteHighlights) initial.add(k)
-    return initial
-  })
-  // Mirror the latest set into a ref so the sync effect can read the current
-  // value (and persist it) without listing expandedNotes as a dependency.
-  const expandedNotesRef = useRef(expandedNotes)
-  expandedNotesRef.current = expandedNotes
-
-  // Keep `expandedNotes` in sync across navigations, AND persist hl-opened
-  // notes to sessionStorage (the lazy initializer / hl-seed only put them in
-  // state). Persisting means that leaving a chapter and coming back via a
-  // different verse keeps the earlier hl note open — 3:2註1 stays open after
-  // you later jump to 3:3註1. Two cases:
-  //   - CHAPTER changed → load the new chapter's saved set + its hl notes.
-  //   - same chapter, hl changed → ADD the new hl notes; don't reset, or a
-  //     note opened by a prior hl (or by hand) would close.
-  const initialMountRef = useRef(true)
-  const prevNotesKeyRef = useRef(openKey)
-  // useLayoutEffect (not useEffect) so the hl note expands BEFORE the browser
-  // paints — otherwise the user sees one frame without it, then it pops in.
-  useLayoutEffect(() => {
-    if (initialMountRef.current) {
-      initialMountRef.current = false
-      prevNotesKeyRef.current = openKey
-      // Persist the mount-time hl seeds so a later return restores them.
-      if (noteHighlights.size > 0) persist({ notes: expandedNotesRef.current })
-      return
-    }
-    const chapterChanged = prevNotesKeyRef.current !== openKey
-    prevNotesKeyRef.current = openKey
-    const base = chapterChanged ? readStorage(openKey) : new Set(expandedNotesRef.current)
-    let added = false
-    for (const k of noteHighlights) {
-      if (!base.has(k)) {
-        base.add(k)
-        added = true
-      }
-    }
-    if (chapterChanged || added) {
-      setExpandedNotes(base)
-      persist({ notes: base })
-    }
-  }, [openKey, noteHighlights, readStorage, persist])
-
-  // Which cross-ref letters are open, keyed `${verse}:${marker}`. Persisted per
-  // chapter like the notes are, so paging away and back keeps what you opened.
-  // (No hl equivalent — nothing links straight to a 串珠.)
-  const [expandedRefs, setExpandedRefs] = useState<Set<string>>(() => readOpen(openKey).refs)
-  // Which citation is open inside each card, keyed by the card. A card holds
-  // one at a time, so this is a value per card rather than a set.
-  const [cites, setCites] = useState<Record<string, Open>>(() => readOpen(openKey).cites)
-  const setCite = useCallback(
-    (card: string, at: Open | null) => {
-      setCites((prev) => {
-        const next = { ...prev }
-        if (at == null) delete next[card]
-        else next[card] = at
-        persist({ cites: next })
-        return next
-      })
-    },
-    [persist],
-  )
-  // A card that closes takes whatever it had open with it, so opening it again
-  // starts where a first opening would. Storage drops these on its own — this
-  // is the same rule applied to the copy already in hand.
-  const forgetCites = useCallback((cards: string[]) => {
-    setCites((prev) => {
-      if (!cards.some((c) => c in prev)) return prev
-      const next = { ...prev }
-      for (const c of cards) delete next[c]
-      return next
-    })
-  }, [])
   const isTouch = useIsTouch()
-  const toggleRef = useCallback(
-    (verse: number, m: string) => {
-      setExpandedRefs((prev) => {
-        const key = `${verse}:${m}`
-        const next = new Set(prev)
-        if (next.has(key)) {
-          next.delete(key)
-          forgetCites([`r${key}`])
-        } else next.add(key)
-        persist({ refs: next })
-        return next
-      })
-    },
-    [persist, forgetCites],
+
+  // The drawer a tap on a verse opens: its notes and cross-references. Kept in
+  // the URL (?sheet=22, ?sheet=22:n3), replacing the entry rather than adding
+  // one: going out through a link in it and coming back finds it open where it
+  // was, and the back button doesn't step through every verse opened. Only the
+  // active panel's — the carousel's neighbours see the same URL.
+  const navigate = useNavigate()
+  const { sheet: sheetParam } = useSearch({ strict: false }) as { sheet?: string }
+  const sheet = useMemo<VerseSheet | null>(() => {
+    if (!active || !sheetParam) return null
+    const [v, focus] = sheetParam.split(':')
+    const verse = Number(v)
+    return Number.isInteger(verse) ? { verse, focus: focus || undefined } : null
+  }, [active, sheetParam])
+  const setSheet = useCallback(
+    (next: VerseSheet | null) =>
+      navigate({
+        to: '/$bookNo/$chapterNo',
+        params: { bookNo, chapterNo },
+        search: (prev) => ({
+          ...prev,
+          sheet: next ? (next.focus ? `${next.verse}:${next.focus}` : String(next.verse)) : undefined,
+        }),
+        state: (prev) => ({ ...prev, sheetSeen: true }),
+        replace: true,
+        resetScroll: false,
+        // Not a new page: no cross-fade (the router's default), or the drawer
+        // opens twice over — the page dissolving into itself, then the slide.
+        viewTransition: false,
+      }),
+    [navigate, bookNo, chapterNo],
   )
-
-  // A marker written 「1ab」 is one button standing for everything anchored at
-  // that spot, so it has two states: all of them showing, or not. Tapping when
-  // some are missing brings those back rather than inverting each — from 1 and
-  // b open and a closed, toggling each would have left only a open, which is
-  // neither what was there nor what was asked for. The ✕ on a card is still the
-  // way to put one away on its own.
-  const toggleMarkers = useCallback(
-    (verse: number, at: MarkersAt) => {
-      const noteKeys = at.notes.map((n) => `${verse}:${n}`)
-      const refKeys = at.refs.map((m) => `${verse}:${m}`)
-      const allOpen =
-        noteKeys.every((k) => expandedNotes.has(k)) && refKeys.every((k) => expandedRefs.has(k))
-      if (!allOpen) {
-        trackOpenNote(bookNo, chapterNo, verse, at.notes.length, at.refs.length)
-      }
-      if (allOpen) {
-        forgetCites([...noteKeys.map((k) => `n${k}`), ...refKeys.map((k) => `r${k}`)])
-      }
-      setExpandedNotes((prev) => {
-        const next = new Set(prev)
-        for (const k of noteKeys) {
-          if (allOpen) next.delete(k)
-          else next.add(k)
-        }
-        persist({ notes: next })
-        return next
-      })
-      setExpandedRefs((prev) => {
-        const next = new Set(prev)
-        for (const k of refKeys) {
-          if (allOpen) next.delete(k)
-          else next.add(k)
-        }
-        persist({ refs: next })
-        return next
-      })
+  const openSheet = useCallback(
+    (verse: number, at?: MarkersAt) => {
+      const notes = chapterNotes.get(verse) ?? []
+      const refs = chapterRefs.get(verse) ?? []
+      trackOpenNote(bookNo, chapterNo, verse, notes.length, refs.length)
+      // A marker names what it stands for, so the drawer opens on that row.
+      if (at && at.notes.length > 0) setSheet({ verse, focus: `n${at.notes[0]}` })
+      else if (at && at.refs.length > 0) setSheet({ verse, focus: `r${at.refs[0]}` })
+      else setSheet({ verse })
     },
-    [expandedNotes, expandedRefs, persist, forgetCites, bookNo, chapterNo],
+    [chapterNotes, chapterRefs, bookNo, chapterNo, setSheet],
   )
+  // A link that names a note (?hl=13:1, a 名詞解釋 card) opens the drawer on it —
+  // once: on an entry where the drawer was already opened or put away, coming
+  // back leaves it as the reader left it.
+  const hlNoteKey = active ? ([...noteHighlights][0] ?? '') : ''
+  const sheetSeen = useLocation({ select: (l) => l.state.sheetSeen === true })
+  useEffect(() => {
+    if (!hlNoteKey || sheetParam || sheetSeen) return
+    const [v, n] = hlNoteKey.split(':')
+    setSheet({ verse: Number(v), focus: `n${n}` })
+  }, [hlNoteKey, sheetParam, sheetSeen, setSheet])
 
-  const toggleNote = useCallback(
-    (verse: number, n: number) => {
-      const key = `${verse}:${n}`
-      setExpandedNotes((prev) => {
-        const next = new Set(prev)
-        if (next.has(key)) {
-          next.delete(key)
-          forgetCites([`n${key}`])
-        } else next.add(key)
-        persist({ notes: next })
-        return next
-      })
-    },
-    [persist, forgetCites],
-  )
-
-
-  // --- 多選經節(手機)-------------------------------------------------------
-  // Tap a verse to add/remove it from `selected`; the floating bar (non-modal,
-  // so you can keep tapping) appears whenever ≥1 verse is chosen and copies /
-  // shares them. Footnote sups still open notes (they stop propagation).
+  // --- 多選經節 -------------------------------------------------------------
+  // Hold a verse (or Ctrl/⌘-click it) to start picking; while anything is
+  // picked a tap adds or drops a verse instead of opening its drawer, and the
+  // floating bar (non-modal, so you can keep tapping) copies / shares them.
+  // Dropping the last one is what ends the picking — there's no mode apart
+  // from the picks themselves.
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
 
   const toggleSelect = useCallback((verse: number) => {
@@ -521,37 +347,20 @@ export function ChapterView({
     })
   }, [])
 
-  // Notes are selectable independently of their verse, keyed `${verse}:${n}`,
-  // so 經文 and 註釋 can be picked / copied separately.
-  const [selectedNotes, setSelectedNotes] = useState<Set<string>>(() => new Set())
-  const toggleNoteSelect = useCallback((verse: number, n: number) => {
-    const key = `${verse}:${n}`
-    setSelectedNotes((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }, [])
-  const hasSelection = selected.size > 0 || selectedNotes.size > 0
-  const navigate = useNavigate()
+  const hasSelection = selected.size > 0
 
   // True while the user has a live native text selection inside this panel — so
   // a partial-copy drag / long-press doesn't also toggle the whole verse, and
   // the pager pauses the swipe while they drag to select.
   const [textSelecting, setTextSelecting] = useState(false)
 
-  // Clear selection whenever the chapter changes.
-  useEffect(() => {
+  // Clear the picks whenever the chapter changes. (The drawer goes on its own:
+  // another chapter's URL carries no ?sheet=.)
+  const [shownChapter, setShownChapter] = useState(`${bookNo}/${chapterNo}`)
+  if (shownChapter !== `${bookNo}/${chapterNo}`) {
+    setShownChapter(`${bookNo}/${chapterNo}`)
     setSelected(new Set())
-    setSelectedNotes(new Set())
-    // Not cleared but reloaded — the cross-refs and the citations inside every
-    // card are saved per chapter. (The notes have their own sync effect above,
-    // which also has the hl seeds to fold in.)
-    const saved = readOpen(`rcv/open/${bookNo}/${chapterNo}`)
-    setExpandedRefs(saved.refs)
-    setCites(saved.cites)
-  }, [bookNo, chapterNo, readOpen])
+  }
 
   /** Which verse the 經節軌 is being held over, or null when it isn't. */
   const [scrubbing, setScrubbing] = useState<number | null>(null)
@@ -590,34 +399,13 @@ export function ChapterView({
   }, [active, onScrubApi, scrubTo])
 
   // Let the pager pause the swipe while a verse selection OR a text selection is
-  // active.
+  // active — or the drawer is up: it's portalled, but React still bubbles its
+  // touches up through the pager, so a sideways swipe on a card would turn the
+  // chapter underneath it.
   useEffect(() => {
-    onSelectingChange?.(hasSelection || textSelecting)
-  }, [hasSelection, textSelecting, onSelectingChange])
+    onSelectingChange?.(hasSelection || textSelecting || sheet != null)
+  }, [hasSelection, textSelecting, sheet, onSelectingChange])
 
-  // Every footnote in this chapter, keyed `verse:n`. Used by the「展開全部」
-  // toggle below — empty when 顯示註釋 is off or the chapter has no notes.
-  const allNoteKeys = useMemo(() => {
-    const out = new Set<string>()
-    for (const [verse, notes] of chapterNotes) {
-      for (const n of notes) out.add(`${verse}:${n.n}`)
-    }
-    return out
-  }, [chapterNotes])
-  const allExpanded =
-    allNoteKeys.size > 0 &&
-    expandedNotes.size >= allNoteKeys.size &&
-    Array.from(allNoteKeys).every((k) => expandedNotes.has(k))
-  // Toggle every note in the chapter open or closed at once. The UI entry
-  // point is currently hidden (we want to redesign it) but the behaviour is
-  // wired up so a future control can drop it in. The `void` keeps tsc from
-  // flagging the callback as unused while no caller references it.
-  const toggleAll = useCallback(() => {
-    const next = allExpanded ? new Set<string>() : new Set(allNoteKeys)
-    setExpandedNotes(next)
-    persist({ notes: next })
-  }, [allExpanded, allNoteKeys, persist])
-  void toggleAll
   const book = BOOK_BY_NO.get(bookNo)
   const panelRef = useRef<HTMLDivElement | null>(null)
 
@@ -648,11 +436,6 @@ export function ChapterView({
       window.removeEventListener('resize', sync)
     }
   })
-
-  // A card opens below its verse, so tapping a superscript near the fold leaves
-  // it off the bottom of the screen — the reader taps and nothing appears to
-  // happen. Both kinds behave alike, so both go through this.
-  useRevealOnOpen(panelRef, expandedNotes, expandedRefs)
 
   // Track a live native text selection inside this panel (selectionchange is a
   // document-level event, so scope it to nodes within panelRef).
@@ -716,24 +499,12 @@ export function ChapterView({
     const behavior: ScrollBehavior = readerMoved && !ohKey ? 'smooth' : 'instant'
     // Defer one frame so this runs after the layout has settled.
     const id = requestAnimationFrame(() => {
-      // A link that named a note is asking for the note, not the verse it hangs
-      // off — and the note can sit well below it. Land on the card, bringing the
-      // verse along when there is room for both.
-      const noteKey = [...noteHighlights][0]
-      const noteEl = noteKey
-        ? panelRef.current?.querySelector<HTMLElement>(`[data-note="${noteKey}"]`)
-        : null
-      if (noteEl) {
-        const verseEl = scrollRef.current
-        revealInScroll(verseEl ? [verseEl, noteEl] : noteEl, { keep: 'last', behavior })
-        return
-      }
       if (!scrollRef.current) return
       // Named, so it goes to the top even if it was already on screen.
       revealInScroll(scrollRef.current, { align: 'top', behavior })
     })
     return () => cancelAnimationFrame(id)
-  }, [active, data, bookNo, chapterNo, firstHlVerse, ohKey, noteHighlights])
+  }, [active, data, bookNo, chapterNo, firstHlVerse, ohKey])
 
   // A verse/heading-focused view (?hl / ?oh) is transient: ScrollBody neither
   // restores into it nor records it, so the jump lands on the verse and the
@@ -742,20 +513,6 @@ export function ChapterView({
   // swipe back reveals them already at the reader's last position.)
   const isJumpView = ohIndex != null || firstHlVerse != null
 
-
-  if (error) {
-    return <p className="p-8 text-sm text-destructive">資料載入失敗：{error}</p>
-  }
-  if (!data) {
-    return <p className="p-8 text-sm text-muted-foreground">載入中…</p>
-  }
-  if (!book) {
-    return <p className="p-8 text-sm text-muted-foreground">找不到書卷</p>
-  }
-
-  const outlineMap = showOutline
-    ? chapterOutlineByAnchor(outline, bookNo, chapterNo)
-    : new Map<string, { entry: OutlineEntry; idx: number }[]>()
 
   // A tap toggles the verse. The page normally stays put — moving the tapped
   // verse out from under the finger is worse than the bar sitting near it — but
@@ -781,20 +538,42 @@ export function ChapterView({
     })
   }
 
-  // A quick tap selects the whole verse. A native text selection (drag on
-  // desktop, long-press on mobile) is left to the browser so the user can copy
-  // just the part they highlight — the text-selection guard keeps that gesture
-  // from also toggling the verse. (No long-press verse-select: it would collide
-  // with the OS long-press-to-select-text on mobile.)
+  // Holding a verse picks it (see versePress). Up here with the other hooks;
+  // what it calls is defined below, by the time a hold can fire.
+  const bindHold = useLongPress<number>((verse) => {
+    if (!selected.has(verse)) selectVerse(verse)
+  })
+
+  if (error) {
+    return <p className="p-8 text-sm text-destructive">資料載入失敗：{error}</p>
+  }
+  if (!data) {
+    return <p className="p-8 text-sm text-muted-foreground">載入中…</p>
+  }
+  if (!book) {
+    return <p className="p-8 text-sm text-muted-foreground">找不到書卷</p>
+  }
+
+  const outlineMap = showOutline
+    ? chapterOutlineByAnchor(outline, bookNo, chapterNo)
+    : new Map<string, { entry: OutlineEntry; idx: number }[]>()
+
+  // A tap opens the verse's drawer — or, while verses are picked, adds or drops
+  // it. Holding a verse (or Ctrl/⌘-clicking it) is how picking starts. On the
+  // phone the hold takes over from the system's long-press text selection; on
+  // the desktop a drag still selects text, and the click that ends the drag is
+  // left alone so it doesn't also act on the verse.
   const versePress = (verse: number): React.ComponentProps<'div'> =>
     !active
       ? {}
       : {
-          onClick: () => {
+          ...bindHold(verse),
+          onClick: (e) => {
             const sel = document.getSelection()
             if (textSelecting || (sel != null && !sel.isCollapsed && sel.toString().trim().length > 0))
               return
-            selectVerse(verse)
+            if (hasSelection || e.metaKey || e.ctrlKey) selectVerse(verse)
+            else openSheet(verse)
           },
         }
 
@@ -954,17 +733,14 @@ export function ChapterView({
     }
     return parts.filter(Boolean).join(sep)
   }
-  const selectedText = () => displayText(buildCopyText(selected, selectedNotes))
+  const selectedText = () => displayText(buildCopyText(selected, new Set()))
 
-  const exitSelection = () => {
-    setSelected(new Set())
-    setSelectedNotes(new Set())
-  }
+  const exitSelection = () => setSelected(new Set())
 
   const copySelected = async () => {
     const text = selectedText()
     if (text) {
-      trackCopy('chapter', 'copy', selected.size + selectedNotes.size)
+      trackCopy('chapter', 'copy', selected.size)
       try {
         await navigator.clipboard.writeText(text)
       } catch {
@@ -977,7 +753,7 @@ export function ChapterView({
   const shareSelected = async () => {
     const text = selectedText()
     if (!text) return
-    trackCopy('chapter', 'share', selected.size + selectedNotes.size)
+    trackCopy('chapter', 'share', selected.size)
     try {
       if (navigator.share) await navigator.share({ text })
       else await navigator.clipboard.writeText(text)
@@ -1009,9 +785,11 @@ export function ChapterView({
     navigate({
       to: '/$bookNo/$chapterNo',
       params: { bookNo, chapterNo },
-      search: {},
+      // Only the highlight goes; an open verse drawer stays.
+      search: (prev) => ({ sheet: prev.sheet }),
       replace: true,
       resetScroll: false,
+      viewTransition: false,
     })
   }
   const copyHl = async () => {
@@ -1193,9 +971,6 @@ export function ChapterView({
                   <span
                     className={cn(
                       'rounded-xs',
-                      r.hl &&
-                        !selected.has(r.verse) &&
-                        'bg-highlight/25 font-semibold text-foreground ring-4 ring-highlight/25',
                       // The rail's tint yields to both of the others: gold and
                       // the selection each say something that outlasts the drag,
                       // and this only says where the finger is.
@@ -1210,10 +985,15 @@ export function ChapterView({
                 </span>
                 {/* No select-none here: the verse text is natively selectable so
                  * the user can drag / long-press to copy just part of it. */}
-                <div {...versePress(r.verse)}>
-                  {/* One continuous selection tint over the verse + its English,
-                   * like the search results. The navigate (r.hl) tint stays on
-                   * the Chinese line, and yields to the selection tint.
+                <div
+                  {...versePress(r.verse)}
+                  // On the phone a hold picks the verse, so it mustn't also
+                  // start the system's text selection or its menu.
+                  className={cn(isTouch && 'select-none [-webkit-touch-callout:none]')}
+                >
+                  {/* One continuous tint over the verse + its English, like the
+                   * search results: blue when picked, gold when a link pointed
+                   * here (?hl=), the blue winning.
                    * data-verse sits here, not on the row: it marks what counts
                    * as verse text for handleCopy, so selecting inside the note /
                    * cross-ref cards below copies plainly instead of coming out
@@ -1228,88 +1008,21 @@ export function ChapterView({
                       // verses picked one after the other keep a thin strip of
                       // page between them (gap-y-2.5 less 2 × 3px), as there.
                       selected.has(r.verse) && [PICKED_TINT_CLS, '[clip-path:inset(-3px_-100vmax)]'],
+                      // A verse a link pointed at, the same band in gold (the
+                      // selection's blue wins where a verse is both).
+                      r.hl && !selected.has(r.verse) && [LINKED_TINT_CLS, '[clip-path:inset(-3px_-100vmax)]'],
                     )}
                   >
                     <p className="px-1 -mx-1 font-normal leading-[1.75] text-scripture">
                       {renderMarkedText(r.text, r.marks, r.notes, r.refs, (at) =>
-                        toggleMarkers(r.verse, at),
+                        // While picking, a marker is just part of the verse.
+                        hasSelection ? selectVerse(r.verse) : openSheet(r.verse, at),
                       )}
                     </p>
                     {r.en && (
                       <p className="mt-0.5 font-sans text-[0.9375em] leading-[1.625] text-muted-foreground">{r.en}</p>
                     )}
                   </div>
-                  {/* Notes and cross-references share one list, ordered by
-                    * where their markers sit in the verse rather than kind
-                    * before kind: the cards then read in the order the eye met
-                    * the markers. A marker anchored in several places is placed
-                    * by its first. */}
-                  {(() => {
-                    const cards = [
-                      ...(r.refs ?? [])
-                        .filter((x) => expandedRefs.has(`${r.verse}:${x.m}`))
-                        .map((x) => ({ at: Math.min(...x.offsets), note: null, ref: x })),
-                      ...(r.notes ?? [])
-                        .filter((n) => expandedNotes.has(`${r.verse}:${n.n}`))
-                        .map((n) => ({ at: Math.min(...n.offsets), note: n, ref: null })),
-                    ]
-                      // Same position → in the order the marker spells them:
-                      // footnotes before cross-references, each in its own
-                      // sequence. Comparing only the kind was not a comparator
-                      // at all — two footnotes each claimed to come first, and
-                      // the sort read that as "move it further" and reversed
-                      // them, so 「12a」 opened as 2, 1, a.
-                      .sort(
-                        (a, b) =>
-                          a.at - b.at ||
-                          Number(!a.note) - Number(!b.note) ||
-                          (a.note && b.note
-                            ? a.note.n - b.note.n
-                            : a.ref!.m.localeCompare(b.ref!.m)),
-                      )
-                    if (cards.length === 0) return null
-                    return (
-                      <CardList>
-                        {cards.map((card) =>
-                        card.note ? (
-                          <NoteCard
-                            key={`n${card.note.n}`}
-                            note={card.note}
-                            verse={r.verse}
-                            bookNo={bookNo}
-                            chapterNo={chapterNo}
-                            onClose={(n) => toggleNote(r.verse, n)}
-                            open={cites[`n${r.verse}:${card.note.n}`] ?? null}
-                            onOpen={(at) => setCite(`n${r.verse}:${card.note!.n}`, at)}
-                            highlighted={noteHighlights.has(`${r.verse}:${card.note.n}`)}
-                            selected={selectedNotes.has(`${r.verse}:${card.note.n}`)}
-                            onSelect={
-                              active
-                                ? (n) => {
-                                    // A drag that ends on the card is the reader
-                                    // selecting text, not asking to select the note.
-                                    if (textSelecting) return
-                                    toggleNoteSelect(r.verse, n)
-                                  }
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <CrossRefCard
-                            key={`r${card.ref!.m}`}
-                            crossRef={card.ref!}
-                            verse={r.verse}
-                            bookNo={bookNo}
-                            chapterNo={chapterNo}
-                            onClose={(m) => toggleRef(r.verse, m)}
-                            open={cites[`r${r.verse}:${card.ref!.m}`] ?? null}
-                            onOpen={(at) => setCite(`r${r.verse}:${card.ref!.m}`, at)}
-                          />
-                          ),
-                        )}
-                      </CardList>
-                    )
-                  })()}
                 </div>
               </Fragment>
             ),
@@ -1342,8 +1055,7 @@ export function ChapterView({
               className="size-3 shrink-0 rounded-sm bg-blue-500/14 dark:bg-blue-400/18"
             />
             <span className="truncate">
-              已選 {selected.size > 0 ? `${selected.size} 節` : `${selectedNotes.size} 註`}：
-              {summarizeSelection(selected, selectedNotes)}
+              已選 {selected.size} 節：{summarizeSelection(selected, new Set())}
             </span>
           </span>
           <div className="flex shrink-0 items-center gap-2">
@@ -1421,6 +1133,21 @@ export function ChapterView({
         </div>,
           document.body,
         )}
+
+      {active && (
+        <VerseNotesDrawer
+          sheet={sheet}
+          onSheetChange={setSheet}
+          bookNo={bookNo}
+          chapterNo={chapterNo}
+          verseData={chapter?.verses.find((v) => v.verse === sheet?.verse)}
+          verseEn={enChapter?.verses.find((v) => v.verse === sheet?.verse)?.text}
+          notes={sheet ? (chapterNotes.get(sheet.verse) ?? []) : []}
+          refs={sheet ? (chapterRefs.get(sheet.verse) ?? []) : []}
+          highlighted={noteHighlights}
+          onClearHighlight={clearHl}
+        />
+      )}
     </>
   )
 }
