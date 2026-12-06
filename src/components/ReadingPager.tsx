@@ -1,3 +1,4 @@
+import { FloatingTip } from '@/components/Tips'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Link,
@@ -264,6 +265,11 @@ export function ReadingPager() {
           onScrub={(id) => scrub?.(id)}
           areaRef={bodyRef}
         />
+      )}
+      {isTouch && railItems.length > 0 && titleRef.kind === 'chapter' && (
+        <FloatingTip id="verse-rail" anchor='[data-tip-anchor="verse-rail"]'>
+          按住這條往上下拖，快速跳到某一節
+        </FloatingTip>
       )}
       {isTouch ? (
         <div

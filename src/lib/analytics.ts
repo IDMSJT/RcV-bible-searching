@@ -155,6 +155,14 @@ export function trackBackrefOpen(verse: string, [bookNo, chapter, v, note]: [num
   track('backref_open', { query: verse, ref: refLabel(bookNo, chapter, v, note) })
 }
 
+// ---------- 使用說明 ----------
+
+/** A welcome card or one-time tip: shown, or put away by the reader ('done').
+ * A tip dismissed by tapping elsewhere only reports 'shown'. */
+export function trackTip(tip: string, action: 'shown' | 'done'): void {
+  track('tip', { name: tip, setting_value: action })
+}
+
 // ---------- reading ----------
 
 /** A marker tapped open: how many footnotes and cross-references it showed. */

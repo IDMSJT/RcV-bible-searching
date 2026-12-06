@@ -36,6 +36,7 @@ import { useLongPress } from '@/lib/useLongPress'
 import { trackCopy, trackSearch, trackSoundSuggestion, trackVerseLookup } from '@/lib/analytics'
 import { GlossaryCards } from '@/components/GlossaryCards'
 import { BackrefCards } from '@/components/BackrefCards'
+import { InlineTip } from '@/components/Tips'
 import { toTraditional } from '@/lib/s2t'
 import { loadFold, soundMatches, type Fold } from '@/lib/homophones'
 import { displayText } from '@/lib/zhScript'
@@ -1076,6 +1077,9 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
     >
       {/* Below the input's own bordered box, not inside it — these are
        * results-area content (an alternate empty state), not input chrome. */}
+      <InlineTip id="search-typo" ready={tab === 'kw' && kw.trim() === ''} className="mt-2">
+        打錯字也找得到：輸入「別士巴」，會幫你找到「別是巴」
+      </InlineTip>
       {kw.trim() === '' && (
         <SavedQueriesList
           queries={savedKw.saved}

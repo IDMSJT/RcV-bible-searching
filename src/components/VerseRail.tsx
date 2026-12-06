@@ -110,6 +110,7 @@ export function VerseRail({
       )}
       <div
         ref={railRef}
+        data-tip-anchor="verse-rail"
         // Capture keeps the drag on the rail once it starts, so the pager's
         // horizontal swipe can't steal it mid-scrub.
         onPointerDown={(e) => {

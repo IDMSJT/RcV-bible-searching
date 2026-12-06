@@ -1,3 +1,4 @@
+import { resetTips } from '@/lib/tips'
 import { Check, ChevronDown } from 'lucide-react'
 import { Slider as SliderPrimitive } from '@base-ui/react/slider'
 import { useBibleEn } from '@/data/loadBible'
@@ -281,7 +282,14 @@ export function SettingsPanel({ onShowChangelog }: { onShowChangelog?: () => voi
           </div>
         </SettingRow>
       </div>
-      <p className="mt-auto px-4 pt-4 text-center text-xs text-muted-foreground">
+      <button
+        type="button"
+        onClick={resetTips}
+        className="mt-auto px-4 pt-4 text-center text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+      >
+        重新顯示使用說明
+      </button>
+      <p className="px-4 pt-2 text-center text-xs text-muted-foreground">
         本 App 使用 Google Analytics 統計匿名的使用情形
       </p>
       <button

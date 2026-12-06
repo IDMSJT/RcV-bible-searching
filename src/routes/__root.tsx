@@ -15,6 +15,7 @@ import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { ChangelogDrawer } from '@/components/ChangelogDrawer'
 import { ScanProvider } from '@/components/ScanProvider'
 import { ReloadPrompt } from '@/components/ReloadPrompt'
+import { WelcomeCard } from '@/components/Tips'
 import { HISTORY_KEY, recordVisit, removeVisit, type Visit } from '@/lib/readingHistory'
 import { requestFocusSearch } from '@/lib/focusSearchSignal'
 import { trackPage } from '@/lib/analytics'
@@ -607,6 +608,7 @@ function RootComponent() {
       </main>
 
       <ReloadPrompt />
+      <WelcomeCard />
 
       {/* Mobile: bottom nav bar; hidden on md and above. Buttons stretch evenly
        * across the full width so taps are easy with a thumb. */}

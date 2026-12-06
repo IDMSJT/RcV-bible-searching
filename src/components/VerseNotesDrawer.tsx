@@ -4,6 +4,7 @@ import { Drawer } from '@base-ui/react/drawer'
 import { NoteCard, CrossRefCard, renderMarkedText } from '@/lib/renderVerse'
 import { BackrefCards } from '@/components/BackrefCards'
 import { TermCards } from '@/components/GlossaryCards'
+import { InlineTip } from '@/components/Tips'
 import { useBible, useGlossary, useTypology } from '@/data/loadBible'
 import type { Bible } from '@/types/bible'
 import { entriesForVerse } from '@/lib/termCards'
@@ -374,6 +375,12 @@ export function VerseNotesDrawer({
               )}
             </div>
           )}
+          {/* 16px all round: the list's own px-4 at the sides, mt-4 off the verse's
+            * rule, and mb-3.5 below — a picked row's tint starts 2px inside its
+            * edge (rowCls), so that's 16px to the tint too. */}
+          <InlineTip id="drawer-hold" ready={items.length > 0} className="mt-4 mb-3.5">
+            長按一則註解可以選取，選好幾則後一起複製或分享
+          </InlineTip>
           {items.length === 0 ? (
             <p className="py-6 text-center text-muted-foreground">這節沒有註解或串珠</p>
           ) : (
