@@ -140,6 +140,21 @@ export function trackGlossaryOpen(term: string, [bookNo, chapter, verse, note]: 
   track('glossary_open', { term, ref: refLabel(bookNo, chapter, verse, note) })
 }
 
+/** Which 豫表 card a search brought up. */
+export function trackTypologyView(term: string): void {
+  track('typology_view', { term })
+}
+
+/** The reader followed a 豫表 card to its footnote. */
+export function trackTypologyOpen(term: string, [bookNo, chapter, verse, note]: [number, number, number, number]): void {
+  track('typology_open', { term, ref: refLabel(bookNo, chapter, verse, note) })
+}
+
+/** The reader followed a 「被引用」 row: the verse looked up, and the note citing it. */
+export function trackBackrefOpen(verse: string, [bookNo, chapter, v, note]: [number, number, number, number]): void {
+  track('backref_open', { query: verse, ref: refLabel(bookNo, chapter, v, note) })
+}
+
 // ---------- reading ----------
 
 /** A marker tapped open: how many footnotes and cross-references it showed. */

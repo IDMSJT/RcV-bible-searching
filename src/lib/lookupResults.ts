@@ -339,3 +339,18 @@ export function searchKeyword(
 
   return { rows, total }
 }
+
+/** The verses among 經節 results — a row that is itself a note or an outline
+ * heading isn't a verse being looked up. */
+export function verseTargets(rows: ResolvedVerse[]): [number, number, number][] {
+  const seen = new Set<string>()
+  const out: [number, number, number][] = []
+  for (const r of rows) {
+    if (r.noteOnly || r.outlineTitle) continue
+    const k = `${r.bookNo}.${r.chapterNo}.${r.verse.verse}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push([r.bookNo, r.chapterNo, r.verse.verse])
+  }
+  return out
+}

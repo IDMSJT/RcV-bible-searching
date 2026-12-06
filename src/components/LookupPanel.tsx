@@ -6,6 +6,7 @@ import {
   refsExist,
   resolveRefs,
   searchKeyword,
+  verseTargets,
   type KeywordScope,
   type ResolvedVerse,
 } from '@/lib/lookupResults'
@@ -34,6 +35,7 @@ import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useLongPress } from '@/lib/useLongPress'
 import { trackCopy, trackSearch, trackSoundSuggestion, trackVerseLookup } from '@/lib/analytics'
 import { GlossaryCards } from '@/components/GlossaryCards'
+import { BackrefCards } from '@/components/BackrefCards'
 import { toTraditional } from '@/lib/s2t'
 import { loadFold, soundMatches, type Fold } from '@/lib/homophones'
 import { displayText } from '@/lib/zhScript'
@@ -1111,6 +1113,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         </p>
       )}
       <GlossaryCards query={bySound ? (soundWords[0] ?? kwRead) : kwRead} onNavigate={onNavigate} />
+      <GlossaryCards kind="typology" query={bySound ? (soundWords[0] ?? kwRead) : kwRead} onNavigate={onNavigate} />
       <ResultList
         rows={kwResult.rows}
         limit={kwLimit}
@@ -1143,6 +1146,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       </div>
     </SearchTabPanel>
   )
+  const refTargets = useMemo(() => verseTargets(resolvedRefs), [resolvedRefs])
   const refPanel = (
     <SearchTabPanel
       input={refInput}
@@ -1183,6 +1187,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         onHover={onHover}
         onNavigate={onNavigate}
       />
+      <BackrefCards targets={refTargets} onNavigate={onNavigate} />
     </SearchTabPanel>
   )
 
