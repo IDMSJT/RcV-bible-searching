@@ -170,18 +170,16 @@ export function ScanCamera({ onPick, onClose }: { onPick: (q: string) => void; o
   const all = found.map((f) => f.text).join('，')
 
   // Straight onto the body. On a phone this is opened from inside the drawer,
-  // and vaul transforms that to drag it — which makes a fixed child position
+  // and the drawer transforms that to slide it — which makes a fixed child position
   // itself against the drawer rather than the screen, so the viewfinder was
   // trapped in the sheet in portrait and only escaped in landscape, where the
   // layout is wide enough to drop the drawer for the sidebar.
   return createPortal(
-    // pointer-events-auto is not decoration. vaul's drawer is a modal, so while
-    // it is open the body is pointer-events:none and only the drawer's own
-    // content sets itself back — and that property inherits. Portalled to the
-    // body, every button in here was dead, and taps went to whatever had put
-    // itself back: the drawer underneath, and the bottom nav, which is why
-    // picking a citation opened 綱要. The nav does the same thing for the same
-    // reason.
+    // pointer-events-auto: when the drawers were modal (vaul), the body was
+    // pointer-events:none while one was open and this, portalled there, was
+    // dead to taps — they went to the drawer underneath and the bottom nav,
+    // which is why picking a citation opened 綱要. The drawers no longer lock
+    // the page, but it costs nothing to keep it safe.
     <div data-scanner className="pointer-events-auto fixed inset-0 z-[80] bg-black">
       {/* The camera fills the screen; everything else floats over it. */}
       <video

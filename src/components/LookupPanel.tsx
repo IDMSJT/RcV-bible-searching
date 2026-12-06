@@ -999,7 +999,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
           placeholder={PLACEHOLDER}
           rows={1}
           spellCheck={false}
-          data-vaul-no-drag
+          data-base-ui-swipe-ignore
           // placeholder:truncate — only the placeholder ellipsizes on a narrow
           // screen; FIELD_INPUT's own whitespace-pre-wrap still lets real
           // typed text wrap normally, since that rule only targets ::placeholder.
@@ -1031,7 +1031,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
           placeholder="搜尋關鍵字（空白分隔多詞）"
           rows={1}
           spellCheck={false}
-          data-vaul-no-drag
+          data-base-ui-swipe-ignore
           className={FIELD_INPUT}
         />
       </div>
@@ -1242,6 +1242,9 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         <div
           ref={bodyRef}
           {...trackProps}
+          // In the drawer, sideways drags switch the tabs; up and down still
+          // pull the drawer.
+          data-base-ui-swipe-ignore="x"
           className="relative min-h-0 flex-1 touch-pan-y overflow-hidden"
         >
           <div

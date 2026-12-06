@@ -20,7 +20,7 @@ export function ChangelogDrawer({
 }) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[80dvh] md:inset-x-0 md:bottom-6 md:mx-auto md:max-w-md md:rounded-2xl md:border md:shadow-xl">
+      <DrawerContent className="max-h-[80dvh] md:mx-auto md:mb-6 md:max-w-md md:rounded-2xl md:shadow-xl md:data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+1.5rem+2px),0)]">
         <DrawerTitle className="sr-only">版本紀錄</DrawerTitle>
         <div className={HEADER_CLS}>
           <span>版本紀錄</span>

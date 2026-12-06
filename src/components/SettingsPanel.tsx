@@ -446,8 +446,8 @@ function FontSizeSlider({
       step={1}
       thumbAlignment="edge"
       onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
-      // Dragging the thumb must not also drag the surrounding vaul drawer shut.
-      data-vaul-no-drag=""
+      // Dragging the thumb must not also drag the surrounding drawer shut.
+      data-base-ui-swipe-ignore=""
       className="my-1.5 w-full"
     >
       {/* edge alignment: base-ui insets the thumb by its own width, so at the

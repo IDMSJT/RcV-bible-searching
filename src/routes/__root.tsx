@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, createRootRoute, useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 // import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { BookOpen, FileText, Image as ImageIcon, Menu, Search, Settings, type LucideIcon } from 'lucide-react'
@@ -34,9 +34,6 @@ export const Route = createRootRoute({
 
 type SidebarMode = 'catalog' | 'lookup' | 'compose' | 'settings'
 
-// Vaul snap points: every panel, settings included, opens at full height and
-// has no other stop.
-const DRAWER_SNAPS_FULL: (number | string)[] = [1]
 
 function RootComponent() {
   const location = useLocation()
@@ -132,47 +129,12 @@ function RootComponent() {
   // instead (see openMode). Persisted so a collapsed sidebar stays collapsed
   // across a reload.
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useLocalStorage('rcv/desktop-sidebar-open', true)
-  const [drawerSnap, setDrawerSnap] = useState<number | string | null>(1)
-  // Vaul re-arms its 500ms "don't drag while it's still animating in" lock the
-  // first time it re-renders after mounting (a snap-point callback changes
-  // identity then), and with nothing else to re-render it, that was the first
-  // touch — which then couldn't pull the sheet down. One re-render a moment
-  // after opening spends it early.
-  const [, settleDrawer] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => {
-    if (!drawerOpen) return
-    const id = setTimeout(settleDrawer, 50)
-    return () => clearTimeout(id)
-  }, [drawerOpen])
   const [changelogOpen, setChangelogOpen] = useState(false)
   // Whether settings is the surface on mobile. The desktop aside is always
   // there, so `effectiveMode` alone answers it; on mobile the drawer has to be
   // open too, since the mode outlives a dismiss.
   const settingsOpen = drawerOpen && effectiveMode === 'settings'
   const navigate = useNavigate()
-
-  // Vaul's `onOpenChange` is just `(open: boolean) => void` — it doesn't tell
-  // us which event caused the close. Instead of guessing with a timeout, we note
-  // from a document-level capture listener whether the most recent pointerdown
-  // landed inside the bottom nav and consult that in the close handler: if it
-  // did, the close came from a mode-swap tap that onNavTap already handles, so
-  // we ignore it. Vaul still closes normally from a swipe-down / press elsewhere
-  // (those update the flag to false) — escape leaves it, but the drawer is
-  // mobile-only, where escape isn't a factor.
-  //
-  // A boolean settled at pointerdown, not the target element consulted later:
-  // a nav tap swaps the button's icon, so the tapped <svg> is gone from the DOM
-  // by the time vaul's close fires, and `.closest()` on a detached node returns
-  // null — which used to let the close through and shut the drawer mid-cycle.
-  const lastPointerInNavRef = useRef(false)
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target
-      lastPointerInNavRef.current = t instanceof Element && !!t.closest('[data-bottom-nav]')
-    }
-    document.addEventListener('pointerdown', onDown, { capture: true })
-    return () => document.removeEventListener('pointerdown', onDown, { capture: true })
-  }, [])
 
   // Track the last chapter URL the user navigated to — feeds the 閱讀 nav
   // button. The drawer-close-on-chapter-nav step that used to live here was
@@ -205,12 +167,6 @@ function RootComponent() {
     (v: Visit) => setHistory(removeVisit(v.bookNo, v.chapterNo)),
     [setHistory],
   )
-
-  // Reset the drawer snap whenever the displayed panel changes. Vaul animates
-  // between snaps.
-  useEffect(() => {
-    setDrawerSnap(1)
-  }, [effectiveMode])
 
   // Saved mode is tightly coupled to the route: 'compose' iff we're on
   // /compose, everything else gets demoted to 'catalog' so the sidebar
@@ -320,9 +276,9 @@ function RootComponent() {
     // catalog drawer the tap may have come from.
     if (m === 'compose' && !onCompose) return
     // Below md the drawer is the visible part — open it. On desktop the aside is
-    // permanently mounted, so we skip it: otherwise vaul's overlay (which has no
-    // md:hidden) would dim the page and its body-lock would pause scrolling,
-    // both for no visible reason.
+    // permanently mounted, so we skip it: otherwise the drawer's backdrop
+    // (which has no md:hidden) would catch the page's taps for no visible
+    // reason.
     if (isMobile && m !== 'lookup') nav.open(m === 'catalog' ? (activeBook ? 'chapters' : 'books') : m)
   }
 
@@ -651,44 +607,18 @@ function RootComponent() {
       {/* Mobile: drawer holding the sidebar content */}
       <Drawer
         open={drawerOpen && !leaving}
+        // A bottom-nav tap drives its own open / close through onNavTap, and
+        // ui/drawer doesn't count it (or the scanner, opened from in here but
+        // rendered on the body) as a press outside.
         onOpenChange={(o) => {
-          // A bottom-nav tap drives its own open/close through onNavTap; ignore
-          // vaul's close for it so a pane-swap tap doesn't also shut the drawer.
-          if (!o && lastPointerInNavRef.current) return
           if (!o) closeDrawer()
         }}
-        snapPoints={DRAWER_SNAPS_FULL}
-        activeSnapPoint={drawerSnap}
-        setActiveSnapPoint={setDrawerSnap}
-        // Vaul's default input-focus repositioning tugs the drawer up to keep
-        // the focused field above the keyboard, but on iOS it leaves the
-        // drawer stuck at the keyboard-time height after dismiss.
-        repositionInputs={false}
       >
         {/* Full-height to bottom-0 with bottom padding so content stays above
          * the bottom nav (z-[60], on top of the sheet's z-50, still tappable).
-         * vaul's closed transform is translate3d(0, var(--initial-transform,
-         * 100%)) — 100% would be the full sheet height (a whole screen, too far)
-         * so we pin --initial-transform to exactly the nav top: the sheet slides
-         * just far enough to clear the visible area, then unmounts. */}
-        <DrawerContent
-          style={
-            {
-              '--initial-transform': 'calc(100dvh - var(--nav-h))',
-            } as CSSProperties
-          }
-          className={cn(
-            'h-[100dvh] pb-[calc(var(--nav-h)-1px)] md:hidden',
-            drawerSnap === 1 && 'snap-full',
-          )}
-          // The scanner is opened from in here but rendered on the body, so to
-          // a modal drawer every tap in it reads as a tap outside — which
-          // dismissed the drawer the reader is meant to come back to with their
-          // citations. It is not outside; it is this panel, full screen.
-          onInteractOutside={(e) => {
-            if ((e.target as Element | null)?.closest?.('[data-scanner]')) e.preventDefault()
-          }}
-        >
+         * Closed, it rests just past the nav's top — the whole sheet's height
+         * would be a screen too far to slide. */}
+        <DrawerContent className="h-[100dvh] pb-[calc(var(--nav-h)-1px)] data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100dvh-var(--nav-h)),0)] md:hidden">
           <DrawerTitle className="sr-only">
             {effectiveMode === 'lookup'
               ? '經節'
@@ -701,11 +631,7 @@ function RootComponent() {
           <div
             key={effectiveMode}
             className={cn(
-              'h-full animate-in fade-in duration-600',
-              // Only scroll the content at the top snap. At a lower snap
-              // (settings' 0.7) keep it overflow-hidden so a drag expands the
-              // drawer to full first, instead of scrolling and expanding at once.
-              drawerSnap === 1 ? 'overflow-y-auto' : 'overflow-hidden',
+              'h-full overflow-y-auto animate-in fade-in duration-600',
               sidebarFlexCol && 'flex flex-col',
             )}
           >

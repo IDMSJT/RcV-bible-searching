@@ -25,10 +25,10 @@ export function ComposePanel({ onDone }: { onDone?: () => void } = {}) {
         ref={textareaRef}
         value={input}
         onChange={(e) => setInput(e.target.value)}
-        // The textarea fills the whole drawer; let it own its touches (caret,
-        // selection, scroll) instead of fighting vaul's drag. Dismiss via the
-        // header drag / 完成 button / backdrop tap.
-        data-vaul-no-drag
+        // No swipe-ignore (vaul needed one, data-vaul-no-drag, or typing and
+        // selecting here kept pulling the drawer down): Base UI scrolls the field
+        // first and only pulls the drawer once it's at the top. Put it back if
+        // the caret or a selection handle starts dragging the drawer again.
         placeholder={
           isMobile
             ? '貼上綱要，下面會列出每個點的經文…'

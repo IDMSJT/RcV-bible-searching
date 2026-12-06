@@ -382,7 +382,13 @@ function MobileCatalog({
         indicatorRef={indicatorRef}
         onSelect={(t) => setPaneIdx(t === 1 ? 2 : paneIdx === 2 ? (activeBook ? 1 : 0) : paneIdx)}
       />
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={containerRef}
+        // In the drawer, sideways drags are the panes' own; up and down still
+        // pull the drawer (Base UI's swipe-ignore, per axis).
+        data-base-ui-swipe-ignore="x"
+        className="min-h-0 flex-1 overflow-hidden"
+      >
         {/* will-change + transform-gpu hint the browser to promote the inner
           * row to its own GPU layer up front, so each touchmove just retransforms
           * a composited layer instead of re-painting the underlying book/chapter

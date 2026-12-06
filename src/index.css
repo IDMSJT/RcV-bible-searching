@@ -177,13 +177,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* A drawer on its way out no longer holds the page's taps: Radix keeps
- * pointer-events: none on <body> until the exit animation ends. The scroll
- * half of the lock is lifted in components/ui/drawer.tsx. */
-body:has([data-vaul-drawer][data-state='closed']) {
-  pointer-events: auto !important;
-}
-
 @media print {
   /* Always print in the light palette on white paper — regardless of dark mode.
    * Overriding the tokens under both :root and .dark means dark-mode users get
@@ -254,27 +247,14 @@ body:has([data-vaul-drawer][data-state='closed']) {
 /* Drawer reached by history (back / forward) rather than a tap: the browser
  * has just shown a snapshot of that page, already in its final state, so a
  * slide or fade on top only plays the opening again after it was seen open.
- * Set for a moment by __root on popstate. */
-html[data-history-pop] [data-vaul-drawer],
-html[data-history-pop] [data-vaul-overlay],
-html[data-history-pop] [data-vaul-drawer] * {
+ * Set for a moment by __root on popstate. With no transition the sheet goes
+ * straight to where it rests (open, or gone) instead of sliding there. */
+html[data-history-pop] [data-slot='drawer-popup'],
+html[data-history-pop] [data-slot='drawer-overlay'],
+html[data-history-pop] [data-slot='drawer-popup'] * {
   transition: none !important;
   /* Not `animation: none`: dropping the name when the flag clears restarts the
    * animation (a second fade-in). A zero duration just finishes it in place. */
   animation-duration: 0s !important;
   animation-delay: 0s !important;
-}
-
-/* A pop that opens the drawer shows it open at once. Vaul mounts it at the
- * closed offset and only moves it once it has measured — a frame or more with
- * the page behind showing bare, longer on a slow phone. At the full snap the
- * open position is simply no offset. */
-html[data-history-pop] [data-vaul-drawer].snap-full[data-state='open'] {
-  transform: translate3d(0, 0, 0) !important;
-}
-
-/* A sheet standing at full height covers the page, so the dimming layer has
- * nothing left to dim — only the slide in and out would show it. */
-body:has([data-vaul-drawer].snap-full) [data-vaul-overlay] {
-  background: transparent;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { Drawer } from '@base-ui/react/drawer'
+import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { NoteCard, CrossRefCard, renderMarkedText } from '@/lib/renderVerse'
 import { BackrefCards } from '@/components/BackrefCards'
 import { TermCards } from '@/components/GlossaryCards'
@@ -282,58 +282,25 @@ export function VerseNotesDrawer({
   }
 
   return (
-    // Base UI's drawer (trying it here before the app's other sheets leave
-    // vaul). 'trap-focus' keeps focus in the sheet without locking the page —
-    // the backdrop is what keeps taps off it — so there is nothing to release
-    // when it closes, and the phone's swipe back from the edge still works.
-    <Drawer.Root
-      open={sheet != null}
-      onOpenChange={(o, details) => {
-        if (o) return
-        // The bottom nav stays tappable over the sheet (it sits above it), and
-        // a tap there opens another panel — settings, the catalog — on top.
-        // That isn't putting this one away: it stays, to come back to.
-        if (details.reason === 'outside-press' && (details.event.target as Element | null)?.closest?.('nav')) {
-          details.cancel()
-          return
-        }
-        close()
-      }}
-      modal="trap-focus"
-      swipeDirection="down"
-    >
-      <Drawer.Portal>
-        {/* Catches taps outside the sheet, so they only put it away and never
-          * reach the page behind (the bottom nav sits above it and still works).
-          * Not once the sheet is on its way out: the page is free at once. */}
-        <Drawer.Backdrop className="fixed inset-0 z-50 bg-black/10 data-ending-style:pointer-events-none opacity-[calc(1-var(--drawer-swipe-progress,0))] transition-opacity duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-swiping:duration-0 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Drawer.Viewport className="pointer-events-none fixed inset-0 z-50 flex items-end justify-center">
-          <Drawer.Popup
-            initialFocus={false}
-            finalFocus={false}
-            className={cn(
-              'pointer-events-auto flex w-full flex-col border-t border-border bg-popover text-sm text-popover-foreground outline-none',
-              // On the phone one fixed height, up to just under the app's header
-              // (the page keeps its top padding for the notch, hence the inset).
-              'h-[calc(100dvh-env(safe-area-inset-top)-var(--header-h))]',
-              // Follows the finger while swiped; slides in and out on vaul's
-              // curve, the way out as quick as the swipe that sent it.
-              '[transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)]',
-              'data-swiping:select-none data-starting-style:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]',
-              'md:mb-6 md:h-auto md:max-h-[80dvh] md:max-w-lg md:border md:shadow-xl md:data-starting-style:[transform:translateY(calc(100%+1.5rem))] md:data-ending-style:[transform:translateY(calc(100%+1.5rem))]',
-            )}
-          >
-            <Drawer.Content className="flex min-h-0 flex-1 flex-col">
-        <Drawer.Title className="sr-only">{label} 註解與串珠</Drawer.Title>
+    <Drawer open={sheet != null} onOpenChange={(o) => !o && close()}>
+      <DrawerContent
+        className={cn(
+          // On the phone one fixed height, up to just under the app's header
+          // (the page keeps its top padding for the notch, hence the inset).
+          'h-[calc(100dvh-env(safe-area-inset-top)-var(--header-h))]',
+          'md:mx-auto md:mb-6 md:h-auto md:max-h-[80dvh] md:max-w-lg md:shadow-xl md:data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+1.5rem+2px),0)]',
+        )}
+      >
+        <DrawerTitle className="sr-only">{label} 註解與串珠</DrawerTitle>
         <div className={HEADER_CLS}>
           <span className="font-sans text-sm font-medium tabular-nums text-primary">{label}</span>
-          <Drawer.Close
+          <DrawerClose
             aria-label="關閉"
             // Off to the side, so the title stays centred on the sheet.
             className="absolute right-3 hidden size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:inline-flex"
           >
             <X className="size-4" />
-          </Drawer.Close>
+          </DrawerClose>
         </div>
         <div
           ref={listRef}
@@ -341,7 +308,9 @@ export function VerseNotesDrawer({
           className={cn(
             // The reader's chosen size, as the cards had under the verse —
             // not the sheet's own small UI text.
-            'min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[length:var(--reading-fs,1rem)]',
+            // overscroll-contain: a scroll that reaches the top or bottom stays in
+            // the list (it still bounces) instead of carrying on to the page.
+            'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 text-[length:var(--reading-fs,1rem)]',
             // On the phone a hold picks a card, so it mustn't also start the
             // system's text selection or its menu.
             isTouch && 'select-none [-webkit-touch-callout:none]',
@@ -355,10 +324,9 @@ export function VerseNotesDrawer({
             // Ruled off from the notes below, across the list's padding.
             // Selectable, to copy part of it: the sheet and, on the phone,
             // the list (for holding notes) both turn selection off, so the verse
-            // turns it back on — and keeps the sheet from taking a drag through
-            // the text as a pull to close.
+            // turns it back on. A pull down from it still closes the sheet — on
+            // a phone text is picked by holding, not dragging.
             <div
-              data-base-ui-swipe-ignore
               className="-mx-4 mb-1 grid grid-cols-[minmax(1.3125em,auto)_1fr] gap-x-2 border-b border-border px-4 pb-2.5 font-serif select-text [-webkit-touch-callout:default]"
             >
               <span className="text-right font-sans text-[0.75em] leading-[2.333] tabular-nums text-muted-foreground select-none">
@@ -479,10 +447,7 @@ export function VerseNotesDrawer({
             </div>
           </div>
         )}
-            </Drawer.Content>
-          </Drawer.Popup>
-        </Drawer.Viewport>
-      </Drawer.Portal>
-    </Drawer.Root>
+      </DrawerContent>
+    </Drawer>
   )
 }
