@@ -60,6 +60,19 @@ export interface Glossary {
 }
 export const useGlossary = makeJsonLoader<Glossary>('glossary.json')
 
+/** 豫表 / 表徵: footnote sentences saying what a thing typifies (「金表徵神聖的性情」),
+ * under the word they're about — built by scripts/build_typology.py, same shape
+ * as the glossary. */
+export const useTypology = makeJsonLoader<Glossary>('typology.json')
+
+/** 被引用: for each verse (「book.ch.v」), the footnotes elsewhere that cite it,
+ * as [bookNo, chapter, verse, note] — built by scripts/build_backrefs.check.ts. */
+export interface Backrefs {
+  source: string
+  refs: Record<string, [number, number, number, number][]>
+}
+export const useBackrefs = makeJsonLoader<Backrefs>('backrefs.json')
+
 export function findChapter(
   bible: Bible | null,
   bookNo: number,
