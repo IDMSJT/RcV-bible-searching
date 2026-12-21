@@ -54,5 +54,5 @@ export const ACTION_BAR_BTN_GHOST =
  * card's grey as on the page); the words stay as they are. Its padding sits
  * outside the column (-mx-2), so the words line up with the rows above. */
 export const MORE_BTN_CLS =
-  '-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left font-sans text-xs text-muted-foreground transition-[scale,background-color] duration-200 ease-out active:scale-[0.98] active:bg-foreground/[0.06]'
+  '-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left font-sans text-xs text-muted-foreground select-none transition-[scale,background-color] duration-200 ease-out active:scale-[0.98] active:bg-foreground/[0.06]'
 

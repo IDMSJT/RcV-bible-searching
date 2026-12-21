@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, ListTree, X } from 'lucide-react'
-import { Link } from '@tanstack/react-router'
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { NoteCard, CrossRefCard, renderMarkedText } from '@/lib/renderVerse'
 import { BackrefCards } from '@/components/BackrefCards'
@@ -105,11 +104,9 @@ const OUTLINE_ICON_CLS = 'relative -top-[0.07em] size-[1.1em] shrink-0 text-mute
 
 function OutlinePathLine({
   path,
-  bookNo,
   storeKey,
 }: {
   path: { entry: OutlineEntry; idx: number }[]
-  bookNo: number
   /** Where to remember whether it's open, for the way back. */
   storeKey?: string
 }) {
@@ -154,17 +151,15 @@ function OutlinePathLine({
       // Opened: the headings a row each, indented by level, the outermost on
       // the line the closed one was on, between the same two icons — so only
       // what's under it seems to unfold.
-      // A tap anywhere but on a heading folds it back up.
+      // Nothing in it to follow: a tap anywhere folds it back up.
       <ol
         aria-label="綱目位置"
-        onClick={(e) => {
-          if (!(e.target as Element).closest('a')) setOpen(false)
-        }}
-        className="cursor-pointer space-y-1.5 font-sans text-[0.75em] leading-[1.25] text-muted-foreground">
+        onClick={() => setOpen(false)}
+        className="cursor-pointer space-y-1.5 select-none font-sans text-[0.75em] leading-normal text-muted-foreground">
         {path.map(({ entry, idx }, i) => (
           <li key={idx} className="flex items-start gap-1.5">
             {i === 0 ? (
-              <span aria-hidden className="flex h-[1.25em] shrink-0 items-center">
+              <span aria-hidden className="flex h-[1.5em] shrink-0 items-center">
                 <ListTree className={OUTLINE_ICON_CLS} />
               </span>
             ) : (
@@ -172,18 +167,15 @@ function OutlinePathLine({
             )}
             {/* As the headings print through a chapter: indented half a rem a
               * level, the title hanging off its marker when it wraps. */}
-            <Link
-              to="/$bookNo"
-              params={{ bookNo }}
-              search={{ oe: String(idx) }}
+            <span
               style={{ paddingLeft: `${(entry.level - path[0].entry.level) * 0.5}rem` }}
-              className={cn('group block min-w-0 flex-1', i === path.length - 1 && 'text-foreground/80')}
+              className={cn('block min-w-0 flex-1', i === path.length - 1 && 'text-foreground/80')}
             >
               <OutlineLabel entry={entry} />
-            </Link>
+            </span>
             {i === 0 && (
               // No handler of its own: the tap reaches the list's.
-              <button type="button" aria-expanded aria-label="收合綱目位置" className="flex h-[1.25em] shrink-0 items-center">
+              <button type="button" aria-expanded aria-label="收合綱目位置" className="flex h-[1.5em] shrink-0 items-center">
                 <ChevronDown aria-hidden className={cn(OUTLINE_ICON_CLS, 'rotate-180')} />
               </button>
             )}
@@ -204,7 +196,7 @@ function OutlinePathLine({
           setOpen(true)
         }
       }}
-      className="flex cursor-pointer items-center gap-1.5 font-sans text-[0.75em] leading-snug text-muted-foreground"
+      className="flex cursor-pointer items-center gap-1.5 select-none font-sans text-[0.75em] leading-snug text-muted-foreground"
     >
       <ListTree aria-hidden className={OUTLINE_ICON_CLS} />
       <nav
@@ -212,10 +204,9 @@ function OutlinePathLine({
         aria-label="綱目位置"
         // Sideways drags here scroll the line, not the drawer to the next verse.
         data-hscroll
-        // Line height = the CJK glyph box: at the sheet's leading-snug the
-        // Latin font's strut set the baseline and the text sat 0.75px above
-        // the icons' centre.
-        className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap leading-[1.25] scroll-fade-x scroll-fade-6 no-scrollbar"
+        // The same line height as the opened list's rows, so its first row
+        // sits where this line did.
+        className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap leading-normal scroll-fade-x scroll-fade-6 no-scrollbar"
       >
         {path.map(({ entry, idx }, i) => (
           <span key={idx} className={i === path.length - 1 ? 'text-foreground/80' : undefined}>
@@ -448,7 +439,7 @@ function VerseBody({
         * below. */}
       <div className={cn('-mx-4 -mt-3 bg-muted/40 px-4 pt-3', path.length > 0 && 'pb-3')}>
       {path.length > 0 && (
-        <OutlinePathLine path={path} bookNo={bookNo} storeKey={`${store}outline`} />
+        <OutlinePathLine path={path} storeKey={`${store}outline`} />
       )}
       </div>
       <div>
@@ -480,10 +471,11 @@ function VerseBody({
       {/* What the drawer holds for this verse, at a glance; a chip goes to its
         * section, opening it. Off the tint, and held under the header as the
         * list scrolls, one line that scrolls sideways if it must, so it's
-        * always to hand. 12px over the chips, and 12px under them to a tinted
-        * row's tint (pb-2.5, and the tint starts 2px into its row). */}
+        * always to hand. The same padding over and under the chips (what
+        * shows round them once it sticks), and a margin more above, off the
+        * verse's tint. */}
       {summary.length > 0 && (
-        <div data-summary className="sticky -top-3 z-10 -mx-4 bg-popover pt-3 pb-2.5">
+        <div data-summary className="sticky -top-3 z-10 -mx-4 mt-1 bg-popover py-2.5">
         <div data-hscroll className="flex gap-1.5 overflow-x-auto px-4 font-sans text-xs no-scrollbar scroll-fade-x scroll-fade-6">
           {summary.map((x) => (
             <button
@@ -491,7 +483,7 @@ function VerseBody({
               type="button"
               onClick={() => goToSection(x.id)}
               // On the sheet's own ground (bg-popover), as the row is.
-              className="shrink-0 whitespace-nowrap rounded-full border border-border bg-popover px-2.5 py-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="shrink-0 whitespace-nowrap rounded-full border border-border bg-popover px-2.5 py-1 text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground"
             >
               {x.parts.map(([label, n], i) => (
                 <span key={label}>
@@ -611,7 +603,7 @@ function Section({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-2 bg-muted/50 px-4 py-2.5 text-left font-sans text-[0.8em] text-muted-foreground transition-colors hover:bg-muted"
+        className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-2 bg-muted/50 px-4 py-2.5 text-left font-sans text-[0.8em] text-muted-foreground transition-colors select-none hover:bg-muted"
       >
         <span className="font-medium text-foreground">{title}</span>
         <span className="rounded-full bg-background px-1.5 text-[0.85em] font-medium tabular-nums text-primary">{count}</span>
