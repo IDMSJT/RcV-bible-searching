@@ -36,6 +36,7 @@ import {
 } from '@/lib/cite'
 import { renderMarkedText, sliceMarks, type MarkersAt } from '@/lib/renderVerse'
 import { VerseNotesDrawer, type VerseSheet } from '@/components/VerseNotesDrawer'
+import { markerFocus } from '@/lib/sheetState'
 import { OutlineLabel } from '@/components/OutlineLabel'
 import { ScrollBody } from '@/components/ScrollBody'
 import { rememberScroll } from '@/lib/scrollMemory'
@@ -283,12 +284,25 @@ export function ChapterView({
   // active panel's — the carousel's neighbours see the same URL.
   const navigate = useNavigate()
   const { sheet: sheetParam } = useSearch({ strict: false }) as { sheet?: string }
+  // A link that names a note (?hl=13:1, a 名詞解釋 card) opens the drawer on it —
+  // once: on an entry where the drawer was already opened or put away, coming
+  // back leaves it as the reader left it. Open from the first render, not set
+  // after the page lands, so the page arrives with it already up rather than
+  // sliding it in after.
+  const hlNoteKey = active ? ([...noteHighlights][0] ?? '') : ''
+  const sheetSeen = useLocation({ select: (l) => l.state.sheetSeen === true })
+  const hlSheet = hlNoteKey && !sheetParam && !sheetSeen ? hlNoteKey : null
   const sheet = useMemo<VerseSheet | null>(() => {
-    if (!active || !sheetParam) return null
+    if (!active) return null
+    if (!sheetParam) {
+      if (!hlSheet) return null
+      const [v, n] = hlSheet.split(':')
+      return { verse: Number(v), focus: `n${n}` }
+    }
     const [v, focus] = sheetParam.split(':')
     const verse = Number(v)
     return Number.isInteger(verse) ? { verse, focus: focus || undefined } : null
-  }, [active, sheetParam])
+  }, [active, sheetParam, hlSheet])
   const setSheet = useCallback(
     (next: VerseSheet | null) =>
       navigate({
@@ -313,22 +327,16 @@ export function ChapterView({
       const refs = chapterRefs.get(verse) ?? []
       trackOpenNote(bookNo, chapterNo, verse, notes.length, refs.length)
       // A marker names what it stands for, so the drawer opens on that row.
-      if (at && at.notes.length > 0) setSheet({ verse, focus: `n${at.notes[0]}` })
-      else if (at && at.refs.length > 0) setSheet({ verse, focus: `r${at.refs[0]}` })
-      else setSheet({ verse })
+      setSheet({ verse, focus: at ? markerFocus(at) : undefined })
     },
     [chapterNotes, chapterRefs, bookNo, chapterNo, setSheet],
   )
-  // A link that names a note (?hl=13:1, a 名詞解釋 card) opens the drawer on it —
-  // once: on an entry where the drawer was already opened or put away, coming
-  // back leaves it as the reader left it.
-  const hlNoteKey = active ? ([...noteHighlights][0] ?? '') : ''
-  const sheetSeen = useLocation({ select: (l) => l.state.sheetSeen === true })
+  // …and written into the URL, so it's remembered like one opened by hand.
   useEffect(() => {
-    if (!hlNoteKey || sheetParam || sheetSeen) return
-    const [v, n] = hlNoteKey.split(':')
+    if (!hlSheet) return
+    const [v, n] = hlSheet.split(':')
     setSheet({ verse: Number(v), focus: `n${n}` })
-  }, [hlNoteKey, sheetParam, sheetSeen, setSheet])
+  }, [hlSheet, setSheet])
 
   // --- 多選經節 -------------------------------------------------------------
   // Hold a verse (or Ctrl/⌘-click it) to start picking; while anything is
@@ -1140,12 +1148,15 @@ export function ChapterView({
           onSheetChange={setSheet}
           bookNo={bookNo}
           chapterNo={chapterNo}
-          verseData={chapter?.verses.find((v) => v.verse === sheet?.verse)}
-          verseEn={enChapter?.verses.find((v) => v.verse === sheet?.verse)?.text}
-          notes={sheet ? (chapterNotes.get(sheet.verse) ?? []) : []}
-          refs={sheet ? (chapterRefs.get(sheet.verse) ?? []) : []}
+          verseBundle={(n) => ({
+            verseData: chapter?.verses.find((v) => v.verse === n),
+            verseEn: enChapter?.verses.find((v) => v.verse === n)?.text,
+            notes: chapterNotes.get(n) ?? [],
+            refs: chapterRefs.get(n) ?? [],
+          })}
           highlighted={noteHighlights}
           onClearHighlight={clearHl}
+          verses={chapter?.verses.map((v) => v.verse) ?? []}
         />
       )}
     </>

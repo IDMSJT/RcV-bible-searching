@@ -1,3 +1,4 @@
+import { noteViewTransition } from '@/lib/viewTransition'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
@@ -56,7 +57,9 @@ if (typeof document !== 'undefined' && typeof document.startViewTransition === '
         types: new Set<string>(),
       } as unknown as ViewTransition
     }
-    return startViewTransition(arg)
+    const t = startViewTransition(arg)
+    noteViewTransition(t)
+    return t
   }) as Document['startViewTransition']
 }
 
