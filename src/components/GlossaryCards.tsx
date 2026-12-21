@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { BOOK_ABBREV } from '@/data/abbrev'
 import { useGlossary, useTypology, type Glossary } from '@/data/loadBible'
 import { trackGlossaryOpen, trackGlossaryView, trackTypologyOpen, trackTypologyView } from '@/lib/analytics'
+import { MORE_BTN_CLS } from '@/lib/chrome'
+import { cn } from '@/lib/utils'
 
 // Cards shown before 「還有 N 個相關詞」: the best match (the word itself when
 // there is one); words that contain it (耶和華 → 耶和華以勒 …) on request.
@@ -84,7 +86,7 @@ function GlossaryCardList({ query, onNavigate, kind }: { query: string; onNaviga
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="self-start font-sans text-xs text-muted-foreground hover:text-foreground"
+          className={MORE_BTN_CLS}
         >
           還有 {hidden} 個相關詞
         </button>
@@ -135,22 +137,35 @@ export function TermCards({
   entries,
   kind,
   onNavigate,
+  plain,
 }: {
   entries: Entry[]
   kind: CardKind
   onNavigate?: () => void
+  /** Rows of a ruled list rather than cards — a verse's drawer. */
+  plain?: boolean
 }) {
   if (entries.length === 0) return null
   return (
-    <div className="mt-3 mb-2 flex flex-col gap-2">
+    <div className={plain ? 'divide-y divide-border/60' : 'mt-3 mb-2 flex flex-col gap-2'}>
       {entries.map((e) => (
-        <GlossaryCard key={e.term} entry={e} onNavigate={onNavigate} kind={kind} />
+        <GlossaryCard key={e.term} entry={e} onNavigate={onNavigate} kind={kind} plain={plain} />
       ))}
     </div>
   )
 }
 
-function GlossaryCard({ entry, onNavigate, kind }: { entry: Entry; onNavigate?: () => void; kind: CardKind }) {
+function GlossaryCard({
+  entry,
+  onNavigate,
+  kind,
+  plain,
+}: {
+  entry: Entry
+  onNavigate?: () => void
+  kind: CardKind
+  plain?: boolean
+}) {
   const [allDefs, setAllDefs] = useState(false)
   // A card shows the meaning: the note's first sentence, its bracketed
   // references left out. The whole note is behind the link after it.
@@ -170,10 +185,16 @@ function GlossaryCard({ entry, onNavigate, kind }: { entry: Entry; onNavigate?: 
   const defs = allDefs ? shown : shown.slice(0, MAX_DEFS)
   const hiddenDefs = shown.length - defs.length
   return (
-    <section className="rounded-md bg-muted/40 px-3 py-2 font-serif text-[length:calc(var(--reading-fs,1rem)*0.9375)] leading-relaxed">
+    <section
+      className={
+        plain
+          ? 'py-2 font-serif leading-relaxed'
+          : 'rounded-md bg-muted/40 px-3 py-2 font-serif text-[length:calc(var(--reading-fs,1rem)*0.9375)] leading-relaxed'
+      }
+    >
       <h3 className={`${LABEL_CLS} font-semibold`}>
         {entry.term}
-        {kind === 'typology' && <span className="ml-1.5 font-normal text-muted-foreground">豫表</span>}
+        {kind === 'typology' && !plain && <span className="ml-1.5 font-normal text-muted-foreground">豫表</span>}
       </h3>
       {defs.map((d, i) => (
         // flow-root holds the floated references inside the paragraph.
@@ -190,7 +211,7 @@ function GlossaryCard({ entry, onNavigate, kind }: { entry: Entry; onNavigate?: 
         <button
           type="button"
           onClick={() => setAllDefs(true)}
-          className="mt-0.5 font-sans text-xs text-muted-foreground hover:text-foreground"
+          className={cn(MORE_BTN_CLS, 'mt-0.5')}
         >
           還有 {hiddenDefs} 則
         </button>

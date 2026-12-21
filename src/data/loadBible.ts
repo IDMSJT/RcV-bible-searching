@@ -73,6 +73,15 @@ export interface Backrefs {
 }
 export const useBackrefs = makeJsonLoader<Backrefs>('backrefs.json')
 
+/** 反向串珠: for each verse, the 串珠 elsewhere that point to it but aren't in
+ * its own — [bookNo, chapter, verse, marker, word], the word being what the
+ * marker hangs on there. Built by scripts/build_xrefback.check.ts. */
+export interface XrefBack {
+  source: string
+  refs: Record<string, [number, number, number, string, string][]>
+}
+export const useXrefBack = makeJsonLoader<XrefBack>('xrefback.json')
+
 export function findChapter(
   bible: Bible | null,
   bookNo: number,
