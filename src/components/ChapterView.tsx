@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import {
   useBible,
@@ -303,8 +303,21 @@ export function ChapterView({
     const verse = Number(v)
     return Number.isInteger(verse) ? { verse, focus: focus || undefined } : null
   }, [active, sheetParam, hlSheet])
+  // Opening the drawer adds a history entry, so the back button / edge swipe
+  // puts it away before it leaves the page; closing it (✕, a pull down) goes
+  // back off that entry. Anything done while it's open — another verse, a
+  // marker — replaces the entry instead, or the back button would step through
+  // them all. An entry that arrived with the drawer open (a note link, coming
+  // back) wasn't pushed by it, so closing that one replaces too.
+  const router = useRouter()
+  const sheetPushed = useLocation({ select: (l) => l.state.sheetPushed === true })
   const setSheet = useCallback(
-    (next: VerseSheet | null) =>
+    (next: VerseSheet | null, opts?: { replace?: boolean }) => {
+      if (!next && sheetPushed && !opts?.replace) {
+        router.history.back()
+        return
+      }
+      const push = next != null && !sheetParam && !opts?.replace
       navigate({
         to: '/$bookNo/$chapterNo',
         params: { bookNo, chapterNo },
@@ -312,14 +325,15 @@ export function ChapterView({
           ...prev,
           sheet: next ? (next.focus ? `${next.verse}:${next.focus}` : String(next.verse)) : undefined,
         }),
-        state: (prev) => ({ ...prev, sheetSeen: true }),
-        replace: true,
+        state: (prev) => ({ ...prev, sheetSeen: true, sheetPushed: push || (next != null && prev.sheetPushed) }),
+        replace: !push,
         resetScroll: false,
         // Not a new page: no cross-fade (the router's default), or the drawer
         // opens twice over — the page dissolving into itself, then the slide.
         viewTransition: false,
-      }),
-    [navigate, bookNo, chapterNo],
+      })
+    },
+    [navigate, router, bookNo, chapterNo, sheetParam, sheetPushed],
   )
   const openSheet = useCallback(
     (verse: number, at?: MarkersAt) => {
@@ -335,7 +349,8 @@ export function ChapterView({
   useEffect(() => {
     if (!hlSheet) return
     const [v, n] = hlSheet.split(':')
-    setSheet({ verse: Number(v), focus: `n${n}` })
+    // Already open on arrival: written in place, not pushed.
+    setSheet({ verse: Number(v), focus: `n${n}` }, { replace: true })
   }, [hlSheet, setSheet])
 
   // --- 多選經節 -------------------------------------------------------------

@@ -211,7 +211,11 @@ function OutlinePathLine({
         {path.map(({ entry, idx }, i) => (
           <span key={idx} className={i === path.length - 1 ? 'text-foreground/80' : undefined}>
             {i > 0 && <span className="mx-2.5 text-muted-foreground opacity-60">›</span>}
-            {displayMarker(entry.marker)} {entry.title}
+            {/* The marker's gap as the opened list has it (OutlineLabel's
+              * gap-x-1.5), not a space, so the first heading doesn't shift
+              * as it opens. */}
+            {entry.marker && <span className="mr-1.5">{displayMarker(entry.marker)}</span>}
+            {entry.title}
           </span>
         ))}
       </nav>
@@ -736,11 +740,16 @@ export function VerseNotesDrawer({
   const saveScroll = (top: number) => {
     if (scrollKey) writeSheet(scrollKey, String(Math.round(top)))
   }
-  // Every verse it was swiped through, not just the last.
-  const close = () => {
-    forgetSheet(SHEET_PREFIX)
-    onSheetChange(null)
-  }
+  // Put away — by ✕, a pull down, or the back button taking it off the
+  // history — it forgets every verse it was swiped through, not just the last.
+  // (Leaving through a link unmounts the drawer with the page instead, so
+  // what it remembered is still there on the way back.)
+  const close = () => onSheetChange(null)
+  const wasOpen = useRef(sheet != null)
+  useEffect(() => {
+    if (wasOpen.current && sheet == null) forgetSheet(SHEET_PREFIX)
+    wasOpen.current = sheet != null
+  }, [sheet])
 
   // On opening: back where it was, if it was scrolled; else the card asked for
   // into view. The list keeps growing for a moment after it opens (名詞解釋,

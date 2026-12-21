@@ -105,6 +105,9 @@ declare module '@tanstack/react-router' {
     /** The reader has opened or closed the verse drawer on this history entry,
      * so a ?hl= note link mustn't open it again on the way back. */
     sheetSeen?: boolean
+    /** This entry was pushed by opening the verse drawer: closing it goes
+     * back off it, so the back button / edge swipe closes the drawer first. */
+    sheetPushed?: boolean
   }
 }
 
