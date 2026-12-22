@@ -741,15 +741,21 @@ export function VerseNotesDrawer({
     if (scrollKey) writeSheet(scrollKey, String(Math.round(top)))
   }
   // Put away — by ✕, a pull down, or the back button taking it off the
-  // history — it forgets every verse it was swiped through, not just the last.
-  // (Leaving through a link unmounts the drawer with the page instead, so
-  // what it remembered is still there on the way back.)
+  // history — it forgets every verse of the chapter it was swiped through, not
+  // just the last.
+  // Not when the sheet goes because a link in it left the chapter: what it
+  // remembered is wanted on the way back. Told apart by the page still being
+  // this chapter — the browser's own address, which a link has already
+  // changed by the time the sheet's closing reaches here (the router's
+  // location can trail it by a render).
   const close = () => onSheetChange(null)
   const wasOpen = useRef(sheet != null)
   useEffect(() => {
-    if (wasOpen.current && sheet == null) forgetSheet(SHEET_PREFIX)
+    const here = window.location.pathname.replace(/\/$/, '').endsWith(`/${bookNo}/${chapterNo}`)
+    // This chapter's only: another chapter's drawer is another page's.
+    if (wasOpen.current && sheet == null && here) forgetSheet(`${SHEET_PREFIX}${bookNo}/${chapterNo}/`)
     wasOpen.current = sheet != null
-  }, [sheet])
+  }, [sheet, bookNo, chapterNo])
 
   // On opening: back where it was, if it was scrolled; else the card asked for
   // into view. The list keeps growing for a moment after it opens (名詞解釋,
