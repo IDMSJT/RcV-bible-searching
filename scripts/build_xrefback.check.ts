@@ -5,8 +5,8 @@
  * 「居所」 lists 約1:14.
  *
  * A 串珠 hangs on a word, not a verse, so each entry carries that word — the
- * verse text at the marker, up to the next stop and about six characters, cut
- * between words (Intl.Segmenter, told of names and terms it would split) — and
+ * verse text at the marker, up to the next stop, or when that's more than eight
+ * characters, up to a word that makes a good end within six (makeCutter) — and
  * a reader can see what the link is about (結37:27「居所」). Which word of
  * the verse it lands on isn't recorded anywhere; the app can only guess that
  * from the same word turning up there.
@@ -31,59 +31,97 @@ import type { Bible, Verse } from '../src/types/bible'
 /** Longest run, in verses, that counts for every verse in it. */
 const MAX_SPAN = 12
 /** Where a marker's word ends. */
-const STOP = /[，。；：、！？「」『』（）〔〕“”‘’《》\s—]/
+const STOP = /[，。；：、！？「」『』（）〔〕“”‘’《》\s—─]/
+/** A stretch up to this long is kept whole; a longer one is cut within MAX_WORD. */
+const MAX_WHOLE = 8
 const MAX_WORD = 6
-/** Not left hanging at the end of a cut: 「不照埃及王的」, 「約櫃和」. */
-const DANGLING = /[的和與在是把將也都又就並而所之到向從對被使以同及]$/
 
 const segmenter = new Intl.Segmenter('zh-Hant', { granularity: 'word' })
 
 /** Cuts a verse's words. The segmenter splits what it doesn't know (約/櫃,
  * 耶/利/哥), so no cut falls inside a marked name, a word of 名詞解釋 or 豫表, or
- * between two characters that mostly occur together in the Bible. */
+ * between two characters that mostly occur together in the Bible.
+ *
+ * Where to cut a long stretch is learned from the text too: best after a word
+ * that often ends a phrase (裏, 了, 人; never 把, 使, 在) and before one that often
+ * starts one (不, 必, 我; never 的, 中). */
 function makeCutter(verses: Iterable<Verse>, terms: string[]) {
+  const all = [...verses]
+  const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1)
   const one = new Map<string, number>()
   const two = new Map<string, number>()
-  const add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1)
-  for (const { text } of verses)
+  const whole = new Set(terms)
+  for (const { text, marks } of all) {
     for (let i = 0; i < text.length; i++) {
-      add(one, text[i])
-      if (i + 1 < text.length) add(two, text.slice(i, i + 2))
+      count(one, text[i])
+      if (i + 1 < text.length) count(two, text.slice(i, i + 2))
     }
+    // The 詩篇 titles have names but no marks.
+    for (const m of marks ?? []) if (m.k !== 'add' && m.e - m.s > 2) whole.add(text.slice(m.s, m.e))
+  }
   const bound = (xy: string) => {
     const n = two.get(xy) ?? 0
-    return n >= 3 && n / Math.min(one.get(xy[0])!, one.get(xy[1])!) >= 0.5
+    return !xy.includes('的') && n >= 3 && n / Math.min(one.get(xy[0])!, one.get(xy[1])!) >= 0.5
   }
-  const cache = new Map<string, Set<number>>()
-  const breaks = (v: Verse, key: string) => {
-    const had = cache.get(key)
-    if (had) return had
-    const { text } = v
-    const at = new Set<number>()
+  /** Every place a verse may be cut, its two ends included. */
+  const breaks = ({ text, marks }: Verse) => {
+    const at = new Set([text.length])
     for (const s of segmenter.segment(text)) if (!s.index || !bound(text.slice(s.index - 1, s.index + 1))) at.add(s.index)
     const keep = (s: number, e: number) => {
       for (let i = s + 1; i < e; i++) at.delete(i)
     }
-    for (const t of terms) for (let i = text.indexOf(t); i >= 0; i = text.indexOf(t, i + 1)) keep(i, i + t.length)
-    for (const m of v.marks ?? []) {
+    for (const t of whole) for (let i = text.indexOf(t); i >= 0; i = text.indexOf(t, i + 1)) keep(i, i + t.length)
+    for (const m of marks ?? []) {
       if (m.k === 'add') continue
-      keep(m.s, m.e)
-      at.add(m.s).add(m.e)
+      const e = /[人王]/.test(text[m.e] ?? '') ? m.e + 1 : m.e // 非利士人, 亞述王
+      keep(m.s, e)
+      at.add(e)
+      if (/[一二兩三四五六七八九十]/.test(text[m.s - 1] ?? '')) at.delete(m.s) // 二基路伯
+      else at.add(m.s)
     }
-    cache.set(key, at)
-    return at
+    return [...at].sort((a, z) => a - z)
   }
-  return (v: Verse, key: string, from: number): string => {
+
+  // How often a word comes right before a stop (`end`) or right after one
+  // (`start`); a rare word leans on its last / first character.
+  const cuts = new Map(all.map((v) => [v, breaks(v)]))
+  const seen = new Map<string, number>()
+  const hits = new Map<string, number>()
+  const keys = (side: 'end' | 'start', w: string) => [`${side} ${w}`, `${side} char ${side === 'end' ? w.at(-1) : w[0]}`]
+  for (const [{ text }, at] of cuts)
+    for (let i = 0; i + 1 < at.length; i++) {
+      const w = text.slice(at[i], at[i + 1])
+      if (STOP.test(w)) continue
+      for (const side of ['end', 'start'] as const) {
+        const next = side === 'end' ? text[at[i + 1]] : text[at[i] - 1]
+        for (const k of keys(side, w)) {
+          count(seen, k)
+          if (!next || STOP.test(next)) count(hits, k)
+        }
+      }
+    }
+  const rate = (side: 'end' | 'start', w: string) => {
+    const [word, char] = keys(side, w).map((k) => [hits.get(k) ?? 0, seen.get(k) ?? 0])
+    return (word[0] + (5 * (char[0] + 0.5)) / (char[1] + 3)) / (word[1] + 5)
+  }
+
+  return (v: Verse, from: number): string => {
     const rest = v.text.slice(from)
     const stop = rest.search(STOP)
     const run = stop < 0 ? rest : rest.slice(0, stop)
-    if (run.length <= MAX_WORD) return run
-    const cuts = [...breaks(v, key)].map((i) => i - from).filter((i) => i > 0 && i < run.length)
-    const fits = cuts.filter((i) => i <= MAX_WORD)
+    if (run.length <= MAX_WHOLE) return run
+    const at = [0, ...cuts.get(v)!.map((i) => i - from).filter((i) => i > 0 && i < run.length), run.length]
+    let word = run
+    let best = 0
+    // One character says too little (約, 你): only when there's no other cut.
+    const longer = at.some((i) => i >= 2 && i <= MAX_WORD && i < run.length)
     // A first word longer than the limit is kept whole.
-    let word = run.slice(0, fits.length ? Math.max(...fits) : cuts.length ? Math.min(...cuts) : run.length)
-    while (word.length > 2 && DANGLING.test(word) && cuts.includes(word.length - 1)) word = word.slice(0, -1)
-    return word
+    for (let i = 1; i < at.length - 1 && (i === 1 || at[i] <= MAX_WORD); i++) {
+      if (longer && at[i] < 2) continue
+      const score = rate('end', run.slice(at[i - 1], at[i])) * rate('start', run.slice(at[i], at[i + 1])) * at[i] ** 1.4
+      if (score > best) [word, best] = [run.slice(0, at[i]), score]
+    }
+    return word.length > 2 ? word.replace(/的$/, '') : word
   }
 }
 
@@ -99,7 +137,7 @@ it('build xrefback', () => {
     (JSON.parse(readFileSync(`public/${f}.json`, 'utf-8')) as { entries: { term: string }[] }).entries.map((e) => e.term),
   )
   // Short ones only: the long are phrases, not words.
-  const cutWord = makeCutter(text.values(), terms.filter((t) => t.length >= 2 && t.length <= 4 && !t.endsWith('的')))
+  const cutWord = makeCutter(text.values(), terms.filter((t) => t.length >= 2 && t.length <= 4 && !/^作|[的作]$/.test(t)))
 
   // Every verse each verse's 串珠 point to, to tell a link already two-way.
   const forward = new Map<string, Set<string>>()
@@ -111,7 +149,7 @@ it('build xrefback', () => {
     for (const m of ms) {
       const at = Math.min(...m.offsets)
       const verse = text.get(key)
-      const word = verse ? cutWord(verse, key, at) : ''
+      const word = verse ? cutWord(verse, at) : ''
       const again = !!word && verse!.text.indexOf(word) !== at
       const { refs } = parseRefs(m.refs, { book: b, chapter: c }, { kind: 'list' })
       const ok = refsExist(refs, bible)
