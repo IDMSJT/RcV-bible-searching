@@ -32,12 +32,14 @@ export type RefRowData = {
   text: string
   at: number
   len: number
+  /** Folded, show the text from its start rather than from just before the mark. */
+  fromStart?: boolean
 }
 
 /**
  * Rows laid out like the keyword search results, for the drawer's 反向註解 and
  * 反向串珠: the reference on the left, centred on one line of text on the right
- * that starts just before the marked hit. A tap opens a row to the whole text;
+ * that starts just before the marked hit (or, `fromStart`, at its own start). A tap opens a row to the whole text;
  * the reference goes to it.
  */
 export function RefRows({
@@ -62,7 +64,7 @@ export function RefRows({
       <div className="grid grid-cols-[auto_1fr]">
         {shown.map((r) => {
           const isOpen = open.has(r.key)
-          const start = isOpen ? 0 : excerptStart(r.text, r.at, LEAD)
+          const start = isOpen || r.fromStart ? 0 : excerptStart(r.text, r.at, LEAD)
           const text = start > 0 ? `…${r.text.slice(start)}` : r.text
           const at = start > 0 ? r.at - start + 1 : r.at
           return (

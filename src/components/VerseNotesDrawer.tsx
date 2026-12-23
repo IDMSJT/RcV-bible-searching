@@ -11,7 +11,7 @@ import { OutlineLabel } from '@/components/OutlineLabel'
 import { displayMarker } from '@/lib/chinese'
 import { useBackrefs, useBible, useGlossary, useOutline, useTypology, useXrefBack } from '@/data/loadBible'
 import type { Bible } from '@/types/bible'
-import { entriesForVerse } from '@/lib/termCards'
+import { entriesForVerse, isNamesake } from '@/lib/termCards'
 import {
   formatVerseRef,
   formatCitation,
@@ -70,7 +70,7 @@ function useVerseTerms(kind: 'glossary' | 'typology', verse: Verse | undefined, 
     () =>
       data && verse
         ? entriesForVerse(
-            data.entries,
+            kind === 'typology' ? data.entries.filter((e) => !isNamesake(e.term, [b, c, v])) : data.entries,
             verse,
             [b, c, v],
             // Common words keep only their meaning — for 名詞解釋. A 豫表 of an

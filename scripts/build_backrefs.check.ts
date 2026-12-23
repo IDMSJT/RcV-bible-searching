@@ -20,16 +20,13 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { it } from 'vitest'
+import { isPointer } from '../src/lib/citingSentence'
 import { parseRefs } from '../src/lib/parseRefs'
 import { refsExist } from '../src/lib/lookupResults'
 import type { AnnotationData, Bible } from '../src/types/bible'
 
 /** Longest run, in verses, that counts for every verse in it. */
 const MAX_SPAN = 12
-
-/** A note that only points elsewhere — 「見太一1註1。」「見太一1註1四段。」 — says
- * nothing of its own about the verse; the note it points to is where that is. */
-const POINTER_ONLY = /^見[^。]{0,28}。?$/
 
 it('build backrefs', () => {
   const an = JSON.parse(readFileSync('public/annotations.json', 'utf-8')) as AnnotationData
@@ -42,7 +39,7 @@ it('build backrefs', () => {
     const [b, c, v] = key.split('.').map(Number)
     for (const n of ns) {
       notes++
-      if (POINTER_ONLY.test(n.text.trim())) continue
+      if (isPointer(n.text)) continue // the note it points to is where that is
       const { refs } = parseRefs(n.text, { book: b, chapter: c })
       const ok = refsExist(refs, bible)
       refs.forEach((r, i) => {
