@@ -4,6 +4,7 @@ import { BOOK_ABBREV } from '@/data/abbrev'
 import { useGlossary, useTypology, type Glossary } from '@/data/loadBible'
 import { trackGlossaryOpen, trackGlossaryView, trackTypologyOpen, trackTypologyView } from '@/lib/analytics'
 import { MORE_BTN_CLS } from '@/lib/chrome'
+import { useSheetFlag } from '@/lib/sheetState'
 import { cn } from '@/lib/utils'
 
 // Cards shown before 「還有 N 個相關詞」: the best match (the word itself when
@@ -138,18 +139,21 @@ export function TermCards({
   kind,
   onNavigate,
   plain,
+  storeKey,
 }: {
   entries: Entry[]
   kind: CardKind
   onNavigate?: () => void
   /** Rows of a ruled list rather than cards — a verse's drawer. */
   plain?: boolean
+  /** Where to remember the 「還有」 pressed, for the way back. */
+  storeKey?: string
 }) {
   if (entries.length === 0) return null
   return (
     <div className={plain ? 'divide-y divide-border/60' : 'mt-3 mb-2 flex flex-col gap-2'}>
       {entries.map((e) => (
-        <GlossaryCard key={e.term} entry={e} onNavigate={onNavigate} kind={kind} plain={plain} />
+        <GlossaryCard key={e.term} entry={e} onNavigate={onNavigate} kind={kind} plain={plain} storeKey={storeKey && `${storeKey}/${e.term}`} />
       ))}
     </div>
   )
@@ -160,13 +164,15 @@ function GlossaryCard({
   onNavigate,
   kind,
   plain,
+  storeKey,
 }: {
   entry: Entry
   onNavigate?: () => void
   kind: CardKind
   plain?: boolean
+  storeKey?: string
 }) {
-  const [allDefs, setAllDefs] = useState(false)
+  const [allDefs, setAllDefs] = useSheetFlag(storeKey)
   // A card shows the meaning: the note's first sentence, its bracketed
   // references left out. The whole note is behind the link after it.
   const short = (t: string) => {

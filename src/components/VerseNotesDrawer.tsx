@@ -203,8 +203,6 @@ function OutlinePathLine({
       <nav
         ref={ref}
         aria-label="綱目位置"
-        // Sideways drags here scroll the line, not the drawer to the next verse.
-        data-hscroll
         // The same line height as the opened list's rows, so its first row
         // sits where this line did.
         className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap leading-normal scroll-fade-x scroll-fade-6 no-scrollbar"
@@ -272,7 +270,7 @@ function VersePager({
     <div
       ref={bodyRef}
       {...trackProps}
-      // A drag that starts on the 綱目 line scrolls the line, not the verses.
+      // A drag that starts on the summary chips scrolls them, not the verses.
       onPointerDownCapture={(e) => {
         if (!(e.target as Element).closest?.('[data-hscroll]')) trackProps.onPointerDownCapture(e)
       }}
@@ -318,8 +316,7 @@ type BodyLive = {
 }
 
 /**
- * One verse's page of the drawer: where it stands in the 綱目, the verse, a
- * summary, its notes and 串珠, and the further sections. The verse shown and
+ * One verse's page of the drawer: the verse, a summary, its notes and 串珠, and the further sections. The verse shown and
  * its neighbours each get one, so a swipe slides the whole next verse in.
  */
 function VerseBody({
@@ -332,6 +329,7 @@ function VerseBody({
   refs,
   active,
   isTouch,
+  underPath,
   listRef,
   live,
 }: VerseBundle & {
@@ -341,6 +339,8 @@ function VerseBody({
   /** Whether the further sections are wanted (the drawer is open). */
   active: boolean
   isTouch: boolean
+  /** Whether the 綱目 line is above the list, its padding doing for the top. */
+  underPath: boolean
   /** The drawer's handle on the list it scrolls, for the verse shown. */
   listRef?: React.RefObject<HTMLDivElement | null>
   live?: BodyLive
@@ -410,13 +410,6 @@ function VerseBody({
     .map((x) => ({ ...x, parts: x.parts.filter(([, n]) => n > 0) }))
     .filter((x) => x.parts.length > 0)
 
-  // Where the verse stands in the book's 綱目.
-  const { data: outline } = useOutline()
-  const path = useMemo(() => {
-    const book = outline?.books.find((x) => x.bookNo === bookNo)
-    return book ? outlinePath(book.outline, chapterNo, verse) : []
-  }, [outline, bookNo, chapterNo, verse])
-
   return (
     <div
       ref={scrollRef}
@@ -436,18 +429,10 @@ function VerseBody({
       {/* The verse as it reads on the page — its number in the same column,
         * the same type, and its 註 / 串 markers, which here bring that row
         * into view. */}
-      {/* Where this verse stands in the book's 綱目, outermost heading first;
-        * the nearest links to it on the outline page. */}
-      {/* The verse and where it stands, on a tint of their own across the
-        * sheet: what the drawer is about, set apart from what's said about it
-        * below. */}
-      <div className={cn('-mx-4 -mt-3 bg-muted/40 px-4 pt-3', path.length > 0 && 'pb-3')}>
-      {path.length > 0 && (
-        <OutlinePathLine path={path} storeKey={`${store}outline`} />
-      )}
-      </div>
-      <div>
-      <div className="-mx-4 bg-muted/40 px-4 pb-4">
+      {/* On a tint of its own across the sheet, one with the 綱目 line's above
+        * the list: what the drawer is about, set apart from what's said about
+        * it below. */}
+      <div className={cn('-mx-4 -mt-3 bg-muted/40 px-4 pb-4', !underPath && 'pt-3')}>
       {verseData && (
         // Ruled off from the notes below, across the list's padding.
         // Selectable, to copy part of it: the sheet and, on the phone,
@@ -562,10 +547,10 @@ function VerseBody({
       {active && (
         <>
           <Section id="glossary" title="名詞解釋" count={glossaryEntries.length} open={openSections.has('glossary')} onToggle={() => toggleSection('glossary')}>
-            <TermCards entries={glossaryEntries} kind="glossary" plain />
+            <TermCards entries={glossaryEntries} kind="glossary" plain storeKey={`${store}glossary`} />
           </Section>
           <Section id="typology" title="豫表" count={typologyEntries.length} open={openSections.has('typology')} onToggle={() => toggleSection('typology')}>
-            <TermCards entries={typologyEntries} kind="typology" plain />
+            <TermCards entries={typologyEntries} kind="typology" plain storeKey={`${store}typology`} />
           </Section>
           <Section id="backrefs" title="反向註解" count={backrefCount} open={openSections.has('backrefs')} onToggle={() => toggleSection('backrefs')}>
             <BackrefCards targets={[at]} plain storeKey={`${store}backrefs`} />
@@ -575,7 +560,6 @@ function VerseBody({
           </Section>
         </>
       )}
-      </div>
     </div>
   )
 }
@@ -826,6 +810,14 @@ export function VerseNotesDrawer({
   const [swipeDir, setSwipeDir] = useState<'prev' | 'next' | null>(null)
   const headVerse = (swipeDir === 'prev' ? prevVerse : swipeDir === 'next' ? nextVerse : null) ?? verse
   const headLabel = headVerse === verse ? label : formatVerseRef(bookNo, chapterNo, headVerse, citeFormat)
+  // Where that verse stands in the book's 綱目: held under the title, and
+  // changing as it does, not sliding with the verses — neighbours mostly share
+  // it, and it would slide off only to slide in the same.
+  const { data: outline } = useOutline()
+  const path = useMemo(() => {
+    const book = outline?.books.find((x) => x.bookNo === bookNo)
+    return book ? outlinePath(book.outline, chapterNo, headVerse) : []
+  }, [outline, bookNo, chapterNo, headVerse])
   // Notes a link pointed at. With nothing picked, the bar offers these — the
   // gold counterpart of the picks, as the page's own highlight bar is.
   const linked = items.filter((it) => it.note && highlighted.has(`${verse}:${it.note.n}`))
@@ -875,7 +867,8 @@ export function VerseNotesDrawer({
         )}
       >
         <DrawerTitle className="sr-only">{label} 註解與串珠</DrawerTitle>
-        <div className={cn(HEADER_CLS, 'border-b transition-colors', scrolled ? 'border-border/70' : 'border-transparent')}>
+        <div className={cn('shrink-0 border-b transition-colors', scrolled ? 'border-border/70' : 'border-transparent')}>
+        <div className={HEADER_CLS}>
           {/* As the reading page's header: on a phone a swipe turns the verse,
             * so no arrows; with a mouse, 上一節 / 下一節 at the two edges. */}
           <div className="flex items-center">
@@ -912,6 +905,19 @@ export function VerseNotesDrawer({
             </DrawerClose>
           </div>
         </div>
+        {path.length > 0 && (
+          // Sideways drags scroll the line; up and down still pull the drawer.
+          <div data-base-ui-swipe-ignore="x" className="bg-muted/40 px-4 py-3 text-[length:var(--reading-fs,1rem)]">
+            {/* One open or closed for the chapter, so it stays as it is from
+              * verse to verse. */}
+            <OutlinePathLine
+              key={`${bookNo}/${chapterNo}`}
+              path={path}
+              storeKey={`${SHEET_PREFIX}${bookNo}/${chapterNo}/outline`}
+            />
+          </div>
+        )}
+        </div>
         {(() => {
           const body = (v: number, live: boolean) => (
             <VerseBody
@@ -922,6 +928,7 @@ export function VerseNotesDrawer({
               {...verseBundle(v)}
               active={sheet != null}
               isTouch={isTouch}
+              underPath={path.length > 0}
               listRef={live ? listRef : undefined}
               live={
                 live
