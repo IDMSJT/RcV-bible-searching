@@ -14,7 +14,12 @@ The word is taken two ways, both checked against the verse the note hangs on:
 A sentence whose subject is 「這」「這些」 or a clause (「因以色列人的不潔…，這表徵…」)
 names nothing the reader would search for, and is left out.
 
-Same shape as glossary.json: {term, defs: [{text, refs: [[book, ch, v, note]]}]}.
+Same shape as glossary.json: {term, defs: [{text, refs: [[book, ch, v, note]]}]},
+and `here: true` on a statement for a search only, not for other verses' drawers.
+scripts/typology_overrides.json corrects what the rules get wrong — keyed
+「book.ch.v:n」: {"skip": true}; {"drop": ["…"]} for words to leave out; {"term":
+"…"} to rename the (first) one left; {"add": {"word": "how its statement opens"}}
+for one the rules miss.
 Run:  cd scripts && .venv/bin/python build_typology.py
 """
 from __future__ import annotations
@@ -24,11 +29,12 @@ import re
 import sys
 from pathlib import Path
 
-from build_glossary import concept_term
+from build_glossary import concept_term, split_sentences
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / "public" / "typology.json"
+OVERRIDES = HERE / "typology_overrides.json"
 
 TYPE_WORD = re.compile(r"豫表|表徵")
 # 「X豫表…」「X，表徵…」「X乃是豫表…」 — X a short run of text, no clause punctuation.
@@ -112,7 +118,7 @@ def statements(sentence: str) -> list[tuple[str, str]]:
             out.append((subject, sentence))  # the whole sentence, as it was written
         else:
             end = starts[i + 1][0] - 1 if i + 1 < len(starts) else len(sentence) - 1
-            out.append((subject, sentence[at:end].rstrip("，；") + "。"))
+            out.append((subject, re.sub(r"。[”」』）]*$", "", sentence[at:end]).rstrip("，；。") + "。"))
     return out
 
 
@@ -124,7 +130,41 @@ HERE_ONLY = re.compile(r"這裏|那裏|在此|此處|本節|這節|本章|這章
 
 
 def sentences_about_types(note: str) -> list[str]:
-    return [s.strip().lstrip("）) ") for s in re.split(r"(?<=。)", note) if TYPE_WORD.search(s)]
+    return [s.strip().lstrip("）) ") for s in split_sentences(note) if TYPE_WORD.search(s)]
+
+
+# Words a sentence opens on that aren't things, whatever it goes on to say.
+NOT_A_THING = set(
+    "起來 出去 因此 經過 分別 然後 首先 特別 進一步 二者 一切 回來 管理 謹守 頭上 殿裏 剩下 喊叫 舉起 撕裂 "
+    "全身 兩邊 吐出 合起來 回那 用以抬櫃".split()
+)
+# Everyday things: true where the note says it, not in every verse with a house.
+EVERYDAY = set("房屋 丈夫 男人 外邦人 膀臂 量器 第三天 第七天 冬天 耕地 瘸腿 新婦 莊稼 腰帶 內袍 子孫 僕人 首領 牲畜 後裔".split())
+# Said of the thing itself though the sentence isn't put as 「X豫表…」.
+ABOUT_ANYWAY = set("約拿單 按手 初熟 母牛 石榴 窗戶 路得 外袍 眾星 瑪拉 磐石 沉香 迦南美地".split())
+
+
+def is_here_only(term: str, text: str) -> bool:
+    """Whether a statement is only for a search. One about something else of the
+    word's (「雅各經過示劍上到伯特利去，表徵…」, 「長老團的按手，表徵…」) would
+    read, beside another verse, as what 雅各 typifies."""
+    if HERE_ONLY.search(text) or term in EVERYDAY:
+        return True
+    t = re.escape(term)
+    v = "(?:豫表|表徵|預表|象徵)"
+    about = (
+        rf"^{v}",
+        rf"^{t}(?:這國|本身|和[^，。]{{1,6}}?)?，?(?:也|乃|就|既|是|特別|都|同樣|又|一起)*(?:可以)?{v}",
+        rf"^{t}，?(?:乃|就|也|都)*(?:是|作)[^。]*{v}",
+    )
+    return term not in ABOUT_ANYWAY and not any(re.match(p, text) for p in about)
+
+
+def added(note: str, opening: str) -> str:
+    """The statement in `note` that opens with `opening`, to its own end."""
+    at = note.index(opening)  # a typo in the overrides should stop the build
+    sent = split_sentences(note[at:])[0]
+    return re.split(r"；(?![^（]*）)", sent)[0].rstrip("。") + "。"
 
 
 def main() -> int:
@@ -136,6 +176,7 @@ def main() -> int:
     notes = json.load(open(ROOT / "public/annotations.json"))["notes"]
     bible_text = "\n".join(v["text"] for v in verses.values())
 
+    overrides = json.load(open(OVERRIDES))
     entries: dict[str, dict] = {}
     for key, ns in notes.items():
         verse = verses.get(key)
@@ -144,6 +185,9 @@ def main() -> int:
         text = verse["text"]
         ref = [int(x) for x in key.split(".")]
         for n in ns:
+            ov = overrides.get(f"{key}:{n['n']}", {})
+            if ov.get("skip") and not ov.get("add"):
+                continue
             off = n["offsets"][0]
             found: list[tuple[str, str]] = []
             for sent in sentences_about_types(n["text"]):
@@ -155,12 +199,22 @@ def main() -> int:
                     w = concept_term(text, off, n["text"])
                     if w:
                         found.append((w, sent))
+            found = [
+                (w, st) for w, st in found
+                if w not in NOT_A_SUBJECT and w not in NOT_A_THING and looks_like_a_word(w) and w not in ov.get("drop", [])
+            ]
+            if ov.get("term") and found:
+                first = found[0][0]
+                found = [(ov["term"] if w == first else w, st) for w, st in found]
+            if ov.get("skip"):
+                found = []
+            found += [(w, added(n["text"], opening)) for w, opening in ov.get("add", {}).items()]
             seen: set[str] = set()
             for term, st in found:
                 # (No NOT_A_WORD_START check here: a named subject is the word
                 # the note chose, and 以撒 starts with 以. concept_term already
                 # applies it to the unnamed case.)
-                if term in seen or term in NOT_A_SUBJECT or not looks_like_a_word(term):
+                if term in seen:
                     continue  # one statement per word per note: its first
                 seen.add(term)
                 e = entries.setdefault(term, {"term": term, "defs": []})
@@ -171,7 +225,10 @@ def main() -> int:
                     e["defs"].append({"text": st, "refs": [[*ref, n["n"]]]})
 
     for e in entries.values():
-        e["defs"].sort(key=lambda d: bool(HERE_ONLY.search(d["text"])))  # stable: canonical order otherwise
+        for d in e["defs"]:
+            if is_here_only(e["term"], d["text"]):
+                d["here"] = True
+        e["defs"].sort(key=lambda d: "here" in d)  # stable: canonical order otherwise
 
     data = {
         "source": "恢復本註解中說明豫表、表徵的句子，由 scripts/build_typology.py 產生",

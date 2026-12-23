@@ -56,7 +56,8 @@ export const useCrossRefs = makeJsonLoader<CrossRefData>('crossrefs.json')
  * means the verse itself. */
 export interface Glossary {
   source: string
-  entries: { term: string; defs: { text: string; refs: [number, number, number, number][] }[] }[]
+  /** `here`: an explanation for a search only, not for other verses' drawers. */
+  entries: { term: string; defs: { text: string; refs: [number, number, number, number][]; here?: boolean }[] }[]
 }
 export const useGlossary = makeJsonLoader<Glossary>('glossary.json')
 

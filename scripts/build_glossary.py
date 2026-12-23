@@ -69,14 +69,45 @@ STOP_RE = re.compile(r"[，。；：、！？「」『』（）〔〕“”‘�
 MAX_TERM = 10
 
 
+# A sentence, with the closing quotes or brackets that follow its 「。」. A 「。」
+# inside brackets doesn't end the sentence around them (「…的兒子，（約一14。）
+# 就是…」), unless the brackets are the last of it (「即埃提阿伯（衣索匹亞。）」).
+def split_sentences(text: str) -> list[str]:
+    out: list[str] = []
+    start = depth = opened = 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "（":
+            if depth == 0:
+                opened = i
+            depth += 1
+        elif ch == "）" and depth:
+            depth -= 1
+        elif ch == "。":
+            j = i + 1
+            while j < len(text) and text[j] in "”」』":
+                j += 1
+            if depth == 1 and text[j : j + 1] == "）" and text[max(0, opened - 1)] not in "，；：、":
+                j += 1
+                depth = 0
+            # An opening bracket never closed would swallow the rest of the note.
+            if depth == 0 or "）" not in text[j:]:
+                depth = 0
+                out.append(text[start:j])
+                start = i = j
+                continue
+        i += 1
+    return out + ([text[start:]] if start < len(text) else [])
+
+
 def first_sentence(text: str) -> str:
-    m = re.search(r"。", text)
-    return text[: m.end()] if m else text
+    return next(iter(split_sentences(text)), text)
 
 
 def quoted_definition(note: str, verse_text: str) -> tuple[str, str] | None:
     """(word, the note from the sentence that defines it on) for QUOTED_RE, or None."""
-    sentences = re.split(r"(?<=。)", note)
+    sentences = split_sentences(note)
     for i, sent in enumerate(sentences):
         m = QUOTED_RE.search(sent)
         if not m:
@@ -211,7 +242,7 @@ def concept_definition(note: str, term: str) -> list[str]:
     「指我們魂裏天然的生命。舊人乃是神所創造而因罪墮落的人…」 → the second first,
     and the 「指…」 kept as an explanation of its own)."""
     t = re.escape(term)
-    sentences = re.split(r"(?<=。)", note)
+    sentences = split_sentences(note)
     head = "".join(sentences[:2])
     for i, sent in enumerate(sentences[:2]):
         sent = sent.lstrip("）) ")
@@ -241,8 +272,9 @@ NOT_A_TERM = set("祂他她它這那乃只該也都就又亦即其此")
 
 
 def parallel_definitions(definition: str, verse_text: str, skip: str) -> list[tuple[str, str]]:
-    """Words defined alongside `skip` in `definition`'s first sentence."""
-    sent = re.split(r"(?<=。)", definition)[0]
+    """Words defined alongside `skip` in `definition`'s first sentence, each with
+    the whole sentence: a clause of it alone (「意念是發出。」) says too little."""
+    sent = first_sentence(definition)
     out: list[tuple[str, str]] = []
     # Clause starts after a comma or semicolon — stepping past a bracket
     # (「（約一12，）愛是…」 starts at 愛). The sentence's own start is `skip`'s.
@@ -254,7 +286,7 @@ def parallel_definitions(definition: str, verse_text: str, skip: str) -> list[tu
         word = d.group(1)
         if word == skip or word[0] in NOT_A_TERM or word[0] in NOT_A_WORD_START or word not in verse_text:
             continue
-        out.append((word, rest))
+        out.append((word, definition))
     return out
 
 
@@ -306,7 +338,7 @@ def main() -> int:
                 found.append((term + nxt if nxt and nxt in ALIAS_SUFFIX else term, n["text"], "alias"))
             if how == "mark" and not NAME_RE.search(first):
                 # 「他名字的意思是…」 in a later sentence (出31:2 比撒列).
-                later = re.split(r"(?<=。)", n["text"])
+                later = split_sentences(n["text"])
                 hit = next((i for i, x in enumerate(later) if NAME_RE.search(x) or "名字的意思是" in x), None)
                 if hit:
                     found.append((term, "".join(later[hit:]).strip().lstrip("）)").strip(), "named-later"))

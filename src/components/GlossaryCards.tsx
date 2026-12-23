@@ -173,12 +173,9 @@ function GlossaryCard({
   storeKey?: string
 }) {
   const [allDefs, setAllDefs] = useSheetFlag(storeKey)
-  // A card shows the meaning: the note's first sentence, its bracketed
-  // references left out. The whole note is behind the link after it.
-  const short = (t: string) => {
-    const i = t.indexOf('。')
-    return (i < 0 ? t : t.slice(0, i + 1)).replace(REF_PARENS, '')
-  }
+  // A card shows the meaning: one sentence of the note (the builders cut it),
+  // its bracketed references left out. The whole note is behind the link.
+  const short = (t: string) => t.replace(REF_PARENS, '').replace(/，$/, '。')
   // Explanations that read the same once shortened are one — 瑪拉 is
   // 「意，苦。」 at 出15:23 and at 得1:20 — so their footnotes go together.
   const shown = entry.defs.reduce<Entry['defs']>((acc, d) => {
