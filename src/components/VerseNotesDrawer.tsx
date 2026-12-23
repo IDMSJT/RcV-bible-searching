@@ -30,6 +30,7 @@ import { SHEET_PREFIX, forgetSheet, markerFocus, readSheet, sheetPrefix, useShee
 import { displayText } from '@/lib/zhScript'
 import { trackCopy } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
+import { usesTerm } from '@/lib/words'
 import type { Annotation, CrossRef, OutlineEntry, Verse } from '@/types/bible'
 
 /** Which verse the drawer shows, and the card to bring into view — `n3` for
@@ -50,7 +51,7 @@ function versesWith(bible: Bible, term: string): number {
   if (n == null) {
     n = 0
     for (const book of bible.books)
-      for (const ch of book.chapters) for (const v of ch.verses) if (v.text.includes(term)) n++
+      for (const ch of book.chapters) for (const v of ch.verses) if (usesTerm(v, term)) n++
     verseCounts.set(term, n)
   }
   return n
@@ -59,25 +60,25 @@ function versesWith(bible: Bible, term: string): number {
 /** 名詞解釋 and 豫表 for the words a verse uses, as notes elsewhere explain them
  * — 嗎哪 in 出16:15, from the notes on 約6 and 啟2 as much as this verse's own.
  * See entriesForVerse for which. */
-function useVerseTerms(kind: 'glossary' | 'typology', verseText: string, [b, c, v]: [number, number, number]) {
-  const wanted = verseText.length > 0
+function useVerseTerms(kind: 'glossary' | 'typology', verse: Verse | undefined, [b, c, v]: [number, number, number]) {
+  const wanted = !!verse?.text
   const glossary = useGlossary(wanted && kind === 'glossary')
   const typology = useTypology(wanted && kind === 'typology')
   const { data: bible } = useBible()
   const data = kind === 'glossary' ? glossary.data : typology.data
   return useMemo(
     () =>
-      data
+      data && verse
         ? entriesForVerse(
             data.entries,
-            verseText,
+            verse,
             [b, c, v],
             // Common words keep only their meaning — for 名詞解釋. A 豫表 of an
             // everyday thing (金, 油, 門) holds wherever the thing appears.
             kind === 'glossary' && bible ? (t) => versesWith(bible, t) : undefined,
           )
         : [],
-    [data, verseText, b, c, v, kind, bible],
+    [data, verse, b, c, v, kind, bible],
   )
 }
 
@@ -358,13 +359,12 @@ function VerseBody({
   }, [])
   const items = listItems(notes, refs)
   const at: [number, number, number] = [bookNo, chapterNo, verse]
-  const verseText = verseData?.text ?? ''
   const picking = (live?.picked.size ?? 0) > 0
 
   // The further sections: what each holds, to count it in the summary and the
   // headings. Folded to start with, for every verse.
-  const glossaryEntries = useVerseTerms('glossary', active ? verseText : '', at)
-  const typologyEntries = useVerseTerms('typology', active ? verseText : '', at)
+  const glossaryEntries = useVerseTerms('glossary', active ? verseData : undefined, at)
+  const typologyEntries = useVerseTerms('typology', active ? verseData : undefined, at)
   const { data: xrefBack } = useXrefBack(active)
   const { data: backrefs } = useBackrefs(active)
   const key = `${bookNo}.${chapterNo}.${verse}`

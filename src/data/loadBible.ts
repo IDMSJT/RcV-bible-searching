@@ -78,7 +78,9 @@ export const useBackrefs = makeJsonLoader<Backrefs>('backrefs.json')
  * marker hangs on there. Built by scripts/build_xrefback.check.ts. */
 export interface XrefBack {
   source: string
-  refs: Record<string, [number, number, number, string, string][]>
+  /** [book, chapter, verse, marker, word, where the word is — only when it isn't
+   * its first place in the verse]. */
+  refs: Record<string, [number, number, number, string, string, number?][]>
 }
 export const useXrefBack = makeJsonLoader<XrefBack>('xrefback.json')
 

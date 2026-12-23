@@ -16,9 +16,9 @@ export function XrefBackCard({ at: [b, c, v], storeKey }: { at: [number, number,
   const { data: bible } = useBible()
   const items = data?.refs[`${b}.${c}.${v}`] ?? []
   if (items.length === 0 || !bible) return null
-  const rows = items.map(([fb, fc, fv, , word]) => {
+  const rows = items.map(([fb, fc, fv, , word, pos]) => {
     const text = findChapter(bible, fb, fc)?.verses.find((x) => x.verse === fv)?.text ?? ''
-    const at = word ? text.indexOf(word) : -1
+    const at = word ? (pos ?? text.indexOf(word)) : -1
     return {
       key: `${fb}.${fc}.${fv}`,
       label: `${BOOK_ABBREV[fb] ?? ''}${fc}:${fv}`,

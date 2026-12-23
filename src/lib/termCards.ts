@@ -1,4 +1,6 @@
 import type { Glossary } from '@/data/loadBible'
+import { usesTerm } from '@/lib/words'
+import type { Verse } from '@/types/bible'
 
 type Entry = Glossary['entries'][number]
 
@@ -35,14 +37,14 @@ const MEANING = /^(?:原文|希伯來文|希臘文|亞蘭文)?(?:字根)?意|意
  */
 export function entriesForVerse(
   entries: Entry[],
-  verseText: string,
+  verse: Pick<Verse, 'text' | 'marks'>,
   [b, c, v]: [number, number, number],
   /** How many verses use a word — given, common words keep only MEANING. */
   versesWith?: (term: string) => number,
 ): Entry[] {
   return entries
     // Not a word ending 的 (耶和華的, 神的): a phrase cut short, not a term.
-    .filter((e) => e.term.length >= 2 && !e.term.endsWith('的') && verseText.includes(e.term))
+    .filter((e) => e.term.length >= 2 && !e.term.endsWith('的') && usesTerm(verse, e.term))
     .map((e) => ({
       ...e,
       defs: e.defs.filter(

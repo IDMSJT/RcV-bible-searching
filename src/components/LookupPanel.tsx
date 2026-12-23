@@ -47,6 +47,7 @@ import { BookRail, type RailBook } from '@/components/BookRail'
 import { ScrollBody } from '@/components/ScrollBody'
 import { ACTION_BAR_CLS, ACTION_BAR_BTN, ACTION_BAR_BTN_GHOST, PICKED_TINT_CLS } from '@/lib/chrome'
 import { cn } from '@/lib/utils'
+import { excerptStart } from '@/lib/words'
 
 // The /search field, shared by both tabs (and both viewports) so they read
 // identically: one muted box. The chrome (border, fill, focus ring) lives on
@@ -311,8 +312,8 @@ const EXCERPT_LEAD = 8
 /** The verse (or note / heading) cut down to start shortly before its first
  * hit, with 「…」 where it was cut. */
 function excerptAround(text: string, at: number): string {
-  if (at <= EXCERPT_LEAD) return text
-  return `…${text.slice(at - EXCERPT_LEAD)}`
+  const start = excerptStart(text, at, EXCERPT_LEAD)
+  return start > 0 ? `…${text.slice(start)}` : text
 }
 
 /** A row's reference, as its left column shows it. Direct-note rows tag it with

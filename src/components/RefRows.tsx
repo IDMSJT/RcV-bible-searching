@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useSheetFlag, useSheetSet } from '@/lib/sheetState'
 import { MORE_BTN_CLS } from '@/lib/chrome'
 import { cn } from '@/lib/utils'
+import { excerptStart } from '@/lib/words'
 
 // How much of the text before the hit an excerpt keeps — as the search
 // results do (LookupPanel's EXCERPT_LEAD).
@@ -61,9 +62,9 @@ export function RefRows({
       <div className="grid grid-cols-[auto_1fr]">
         {shown.map((r) => {
           const isOpen = open.has(r.key)
-          const cut = !isOpen && r.at > LEAD
-          const text = cut ? `…${r.text.slice(r.at - LEAD)}` : r.text
-          const at = cut ? LEAD + 1 : r.at
+          const start = isOpen ? 0 : excerptStart(r.text, r.at, LEAD)
+          const text = start > 0 ? `…${r.text.slice(start)}` : r.text
+          const at = start > 0 ? r.at - start + 1 : r.at
           return (
             <div
               key={r.key}
