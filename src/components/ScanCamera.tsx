@@ -60,15 +60,25 @@ export function ScanCamera({ onPick, onClose }: { onPick: (q: string) => void; o
   const asked = useRef<Promise<MediaStream> | null>(null)
   // A pending shutdown, cancelled if the effect comes back — see the cleanup.
   const closing = useRef(0)
+  // Bumped by 再試一次 to start the recogniser again.
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let stop = false
+    prepareOcr((p) => {
+      if (!stop) setProgress(p)
+    }).catch(() => {
+      /* told through the progress above */
+    })
+    return () => {
+      stop = true
+    }
+  }, [attempt])
 
   useEffect(() => {
     clearTimeout(closing.current)
     let stop = false
     let timer = 0
-    void prepareOcr((p) => {
-      if (!stop) setProgress(p)
-    })
-
     const read = async () => {
       const v = videoRef.current
       if (stop || !v || !v.videoWidth || !v.clientHeight) return
@@ -227,7 +237,21 @@ export function ScanCamera({ onPick, onClose }: { onPick: (q: string) => void; o
         style={{ height: PANEL }}
         className="absolute inset-x-0 bottom-0 flex flex-col bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {progress.phase !== 'ready' ? (
+          {progress.phase === 'failed' ? (
+            <div className="py-3 text-center text-sm text-muted-foreground">
+              <p>辨識程式載入失敗，請檢查網路，或重新開啟 App</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setProgress({ phase: 'starting' })
+                  setAttempt((n) => n + 1)
+                }}
+                className="mt-2 rounded-lg bg-secondary px-3 py-1.5 text-secondary-foreground active:scale-95"
+              >
+                再試一次
+              </button>
+            </div>
+          ) : progress.phase !== 'ready' ? (
             <div className="py-3 text-center">
               {progress.phase === 'downloading' && progress.total ? (
                 <>

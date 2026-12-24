@@ -57,10 +57,12 @@ export default defineConfig(({ command }) => ({
   build: {
     rollupOptions: {
       output: {
-        // Anything reached only through the scanner goes in its own folder, so
-        // the service worker can leave the whole of it out of the precache.
+        // The recogniser goes in its own folder, so the service worker can
+        // leave it out of the precache. Not the viewfinder (ScanCamera,
+        // scanPhoto): it is a few KB, and left out, a page still open from
+        // before a deploy asks for a file the deploy has removed.
         chunkFileNames: (chunk) =>
-          /ScanCamera|scanPhoto|ocrWorker|ppu-paddle-ocr|ppu-ocv|onnxruntime/.test(
+          /ocrWorker|ppu-paddle-ocr|ppu-ocv|onnxruntime/.test(
             chunk.facadeModuleId ?? chunk.moduleIds?.join(' ') ?? '',
           )
             ? 'assets/ocr/[name]-[hash].js'

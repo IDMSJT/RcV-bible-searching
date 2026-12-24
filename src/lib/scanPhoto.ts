@@ -35,6 +35,7 @@ export type Progress =
   | { phase: 'downloading'; done: number; total: number }
   | { phase: 'starting' }
   | { phase: 'ready' }
+  | { phase: 'failed' }
 
 type FromWorker =
   | { type: 'progress'; done: number; total: number }
@@ -57,7 +58,8 @@ function ocr(): Worker {
  * Start the recogniser, once, and say how it is going.
  *
  * `onProgress` is only meaningful the first time; afterwards everything is in
- * the browser's cache and it goes straight to ready.
+ * the browser's cache and it goes straight to ready. After a failure nothing
+ * is kept, so the next call starts over.
  */
 export function prepareOcr(onProgress?: (p: Progress) => void): Promise<void> {
   report = onProgress
@@ -70,12 +72,24 @@ export function prepareOcr(onProgress?: (p: Progress) => void): Promise<void> {
       else if (m.type === 'failed') reject(new Error(m.message))
       else waiting.get(m.id)?.(m.text)
     })
+    // The worker's own script didn't load: offline, or gone since a deploy.
+    // It never runs, so it can't say so itself.
+    w.addEventListener('error', () => reject(new Error('worker failed to load')))
     w.postMessage({ type: 'start' })
+  }).catch((e: unknown) => {
+    worker?.terminate()
+    worker = null
+    ready = null
+    for (const done of [...waiting.values()]) done('')
+    throw e
   })
   // Told every time, not only the first. A second opening finds the promise
   // already settled, and a viewfinder waiting to hear it was left saying 正在
   // 啟動辨識 over a recogniser that had been ready since the first.
-  ready.then(() => onProgress?.({ phase: 'ready' })).catch(() => {})
+  ready.then(
+    () => onProgress?.({ phase: 'ready' }),
+    () => onProgress?.({ phase: 'failed' }),
+  )
   return ready
 }
 
@@ -104,6 +118,8 @@ export async function readBand(
   video: HTMLVideoElement,
   rect: { x: number; y: number; width: number; height: number },
 ): Promise<string> {
+  // Nothing to read with: getting ready failed, and hasn't been tried again.
+  if (!ready) return ''
   const bitmap = await createImageBitmap(video, rect.x, rect.y, rect.width, rect.height)
   return read(bitmap)
 }
