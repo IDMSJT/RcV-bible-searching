@@ -30,7 +30,7 @@ pnpm lint
 - Vite 8 + React 19 + TypeScript 6
 - TanStack Router(file-based, autoCodeSplitting)
 - Tailwind CSS 4 + shadcn (Base UI)
-- 經文/綱目資料以 JSON 形式放在 `public/`,首訪時 fetch 一次,瀏覽器快取
+- 經文 / 綱目 / 註解等資料以 JSON 形式放在 `public/`；`vite/bibleData.ts` 在 build 時切成一卷一檔，網址帶內容 hash。閱讀頁只載入正在讀的那卷，其餘在背景存到裝置上供搜尋和離線使用，資料沒變的卷不會重新下載
 
 ## 授權
 

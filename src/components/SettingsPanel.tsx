@@ -2,6 +2,7 @@ import { resetTips } from '@/lib/tips'
 import { Check, ChevronDown } from 'lucide-react'
 import { Slider as SliderPrimitive } from '@base-ui/react/slider'
 import { useBibleEn } from '@/data/loadBible'
+import { lastChapter } from '@/lib/lastChapter'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import type { Script } from '@/lib/zhScript'
 import { trackFontSize, trackSetting } from '@/lib/analytics'
@@ -53,11 +54,11 @@ export function SettingsPanel({ onShowChangelog }: { onShowChangelog?: () => voi
   // effective language (中文); the stored copyLang is kept for when English comes
   // back on.
   const effCopyLang: CopyLang = showEnglish ? copyLang : 'zh'
-  // The English text is a separate file fetched on demand, so switching this on
-  // for the first time leaves the reading view Chinese-only for a moment. Say so
-  // on the row that asked for it. Subscribing here doesn't refetch — the loader
-  // is module-level and shares its promise (and its cache) with the readers.
-  const { data: bibleEn, error: enError } = useBibleEn(showEnglish)
+  // The English text is fetched on demand, so switching this on for the first
+  // time leaves the reading view Chinese-only for a moment. Say so on the row
+  // that asked for it, until the book being read has it. Subscribing here doesn't
+  // refetch: the loader is shared with the readers.
+  const { data: bibleEn, error: enError } = useBibleEn(showEnglish ? lastChapter().bookNo : null)
   const enLoading = showEnglish && !bibleEn && !enError
 
   return (

@@ -7,6 +7,7 @@ import type { Plugin } from 'vite'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { bibleData } from './vite/bibleData.ts'
 
 // App version shown in Settings. major.minor are hand-bumped in package.json
 // (you decide when to jump those); the patch is the git commit count, so every
@@ -88,6 +89,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   plugins: [
+    bibleData(),
     tailwindcss(),
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
@@ -135,15 +137,15 @@ export default defineConfig(({ command }) => ({
         navigateFallbackDenylist: [/^\/[^/]+\.\w+$/],
         runtimeCaching: [
           {
-            // verse / outline / annotations / English data: serve from cache
-            // (instant + offline once fetched), refresh in the background so a
-            // re-scraped file is picked up next visit.
-            urlPattern: ({ url }) => url.pathname.endsWith('.json'),
-            handler: 'StaleWhileRevalidate',
+            // The Bible data. Its address carries a hash of the content
+            // (vite/bibleData.ts), so what's kept is never out of date and
+            // isn't asked for again. No expiration here: the app clears out
+            // the files of older versions itself (keepOnDevice).
+            urlPattern: ({ url }) => url.pathname.endsWith('.json') && url.searchParams.has('v'),
+            handler: 'CacheFirst',
             options: {
-              cacheName: 'bible-data',
-              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 90 },
-              cacheableResponse: { statuses: [0, 200] },
+              cacheName: 'bible-data-v2',
+              cacheableResponse: { statuses: [200] },
             },
           },
           {

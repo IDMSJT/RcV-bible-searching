@@ -64,11 +64,13 @@ function useVerseTerms(kind: 'glossary' | 'typology', verse: Verse | undefined, 
   const wanted = !!verse?.text
   const glossary = useGlossary(wanted && kind === 'glossary')
   const typology = useTypology(wanted && kind === 'typology')
-  const { data: bible } = useBible()
+  // Only 名詞解釋 counts how common a word is, over the whole Bible.
+  const { data: bible, error: bibleError } = useBible(wanted && kind === 'glossary' ? 'all' : null)
   const data = kind === 'glossary' ? glossary.data : typology.data
   return useMemo(
     () =>
-      data && verse
+      // Not before the count can be made, or common words show and then go.
+      data && verse && (kind === 'typology' || bible || bibleError)
         ? entriesForVerse(
             kind === 'typology' ? data.entries.filter((e) => !isNamesake(e.term, [b, c, v])) : data.entries,
             verse,
@@ -78,7 +80,7 @@ function useVerseTerms(kind: 'glossary' | 'typology', verse: Verse | undefined, 
             kind === 'glossary' && bible ? (t) => versesWith(bible, t) : undefined,
           )
         : [],
-    [data, verse, b, c, v, kind, bible],
+    [data, verse, b, c, v, kind, bible, bibleError],
   )
 }
 
@@ -365,8 +367,8 @@ function VerseBody({
   // headings. Folded to start with, for every verse.
   const glossaryEntries = useVerseTerms('glossary', active ? verseData : undefined, at)
   const typologyEntries = useVerseTerms('typology', active ? verseData : undefined, at)
-  const { data: xrefBack } = useXrefBack(active)
-  const { data: backrefs } = useBackrefs(active)
+  const { data: xrefBack } = useXrefBack(active ? bookNo : null)
+  const { data: backrefs } = useBackrefs(active ? bookNo : null)
   const key = `${bookNo}.${chapterNo}.${verse}`
   const xrefBackCount = xrefBack?.refs[key]?.length ?? 0
   const backrefCount = (backrefs?.refs[key] ?? []).filter(
@@ -813,7 +815,7 @@ export function VerseNotesDrawer({
   // Where that verse stands in the book's 綱目: held under the title, and
   // changing as it does, not sliding with the verses — neighbours mostly share
   // it, and it would slide off only to slide in the same.
-  const { data: outline } = useOutline()
+  const { data: outline } = useOutline(bookNo)
   const path = useMemo(() => {
     const book = outline?.books.find((x) => x.bookNo === bookNo)
     return book ? outlinePath(book.outline, chapterNo, headVerse) : []

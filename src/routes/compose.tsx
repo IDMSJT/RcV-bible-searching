@@ -386,12 +386,15 @@ function ComposePage() {
   // than in 設定: it only ever changes this page, and a setting the reader can't
   // see the effect of while they flip it is a setting they have to go and check.
   const [merge, setMerge] = useLocalStorage('rcv/compose-merge', true)
-  const { data: bible } = useBible()
-  // Annotations are always loaded — they only get surfaced for refs that
-  // explicitly request a note (太一21注3), so this isn't gated on 顯示註釋.
-  const { data: annotations } = useAnnotations()
+  const { data: bible } = useBible('all')
   const lines = input.split('\n')
   const parsed = useMemo(() => parseStudyLines(input), [input])
+  // Notes only show for refs that ask for one (太一21注3), whatever 顯示註釋 says
+  // — so they're only loaded when there is such a ref, and only its book's.
+  const noteBooks = parsed.flatMap((p) =>
+    'refs' in p ? p.refs.filter((r) => r.note != null || r.noteAll).map((r) => r.bookNo) : [],
+  )
+  const { data: annotations } = useAnnotations(noteBooks)
 
   if (input.trim() === '') {
     return (

@@ -29,7 +29,7 @@ export function OutlineView({
    * INTRO_ID for the top, or null when the finger lifts. */
   onScrubApi?: (scrub: ((id: number | null) => void) | null) => void
 }) {
-  const { data: outline } = useOutline()
+  const { data: outline } = useOutline(bookNo)
   const book = outline?.books.find((b) => b.bookNo === bookNo)
   const entries = book?.outline ?? []
   const panelRef = useRef<HTMLDivElement>(null)

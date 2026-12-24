@@ -12,9 +12,9 @@ const MAX_SHOWN = 8
  * can be seen at a glance.
  */
 export function XrefBackCard({ at: [b, c, v], storeKey }: { at: [number, number, number]; storeKey?: string }) {
-  const { data } = useXrefBack(true)
-  const { data: bible } = useBible()
+  const { data } = useXrefBack(b)
   const items = data?.refs[`${b}.${c}.${v}`] ?? []
+  const { data: bible } = useBible(items.map(([from]) => from))
   if (items.length === 0 || !bible) return null
   const rows = items.map(([fb, fc, fv, , word, pos]) => {
     const text = findChapter(bible, fb, fc)?.verses.find((x) => x.verse === fv)?.text ?? ''

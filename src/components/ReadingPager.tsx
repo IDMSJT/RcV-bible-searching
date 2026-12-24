@@ -197,8 +197,8 @@ export function ReadingPager() {
   const titleRef =
     (targetDir === 'prev' ? prev : targetDir === 'next' ? next : null) ?? current
 
-  const { data: bible } = useBible()
-  const { data: outline } = useOutline()
+  const { data: bible } = useBible(titleRef.bookNo)
+  const { data: outline } = useOutline(titleRef.bookNo)
   const railItems = useMemo<RailItem[]>(() => {
     if (titleRef.kind === 'outline') {
       return outlineRailItems(outline?.books.find((b) => b.bookNo === titleRef.bookNo))

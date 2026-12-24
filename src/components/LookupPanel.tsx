@@ -648,18 +648,9 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
   const [kwScope, setKwScope] = useLocalStorage<KeywordScope>('rcv/lookup-kw-scope', 'verse')
   const savedRef = useSavedQueries('ref')
   const savedKw = useSavedQueries('kw')
-  const { data, error } = useBible()
+  const { data, error: bibleError } = useBible('all')
   const [showEnglish] = useLocalStorage('rcv/show-english', false)
-  const { data: bibleEn } = useBibleEn(showEnglish)
-  // Annotations are loaded unconditionally because we only surface a note when
-  // the input explicitly asks for it via 「注N」/「註N」 (太一21注3) — not as
-  // an automatic per-verse decoration. 顯示註釋 setting only gates ChapterView's
-  // own sup markers.
-  const { data: annotations } = useAnnotations()
-  // Unconditional too, same reasoning as annotations above — 綱目-scope search
-  // is the only consumer, and outline.json is already cached app-wide by the
-  // time a reader reaches the search panel (catalog, reading view's 綱目).
-  const { data: outline } = useOutline()
+  const { data: bibleEn } = useBibleEn(showEnglish ? 'all' : null)
   const location = useLocation()
 
   const activeMatch = location.pathname.match(/^\/(\d+)\/(\d+)/)
@@ -678,6 +669,22 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
     return t.length === q.length ? t : q
   }, [q])
   const { refs, segments } = useMemo(() => parseRefs(qRead), [qRead])
+
+  // The notes and outlines are only loaded for a search that reads them: a
+  // keyword search over 註解 / 綱目, or a 經節 that asks for a note (太一21注3 —
+  // whatever 顯示註釋 says, which only gates ChapterView's own markers).
+  const searching = kw.trim() !== ''
+  const kwNotes = searching && (kwScope === 'note' || kwScope === 'all')
+  const kwOutline = searching && (kwScope === 'outline' || kwScope === 'all')
+  const refNotes = refs.some((r) => r.note != null || r.noteAll)
+  const { data: annotations, error: notesError } = useAnnotations(kwNotes || refNotes ? 'all' : null)
+  const { data: outline, error: outlineError } = useOutline(kwOutline ? 'all' : null)
+  // Each tab waits for what its own search reads, rather than show the part
+  // that's here and then grow.
+  const kwReady = !!data && (!kwNotes || !!annotations) && (!kwOutline || !!outline)
+  const refReady = !!data && (!refNotes || !!annotations)
+  const kwError = bibleError ?? (kwNotes ? notesError : null) ?? (kwOutline ? outlineError : null)
+  const refError = bibleError ?? (refNotes ? notesError : null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const kwTextareaRef = useRef<HTMLTextAreaElement>(null)
@@ -800,7 +807,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
   // Nothing found as typed: try again by sound (別士巴 → 別是巴). The table is
   // only fetched the first time it's needed.
   const [fold, setFold] = useState<Fold | null>(null)
-  const needSound = !!data && resolvedKw.total === 0 && /[\u3400-\u9fff]/.test(kwRead)
+  const needSound = kwReady && resolvedKw.total === 0 && /[\u3400-\u9fff]/.test(kwRead)
   useEffect(() => {
     if (needSound && !fold) void loadFold().then((f) => setFold(() => f))
   }, [needSound, fold])
@@ -845,7 +852,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
   const trackedKw = useRef(kwRead)
   useEffect(() => {
     const term = kwStopped.trim()
-    if (!term || !data || kwPending || kwStopped !== kwRead || trackedKw.current === kwStopped) return
+    if (!term || !kwReady || kwPending || kwStopped !== kwRead || trackedKw.current === kwStopped) return
     trackedKw.current = kwStopped
     trackSearch({
       term,
@@ -854,7 +861,7 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
       bySound,
       suggestion: bySound ? soundWords[0] : undefined,
     })
-  }, [kwStopped, kwRead, data, kwPending, kwScope, kwResult.total, bySound, soundWords])
+  }, [kwStopped, kwRead, kwReady, kwPending, kwScope, kwResult.total, bySound, soundWords])
   // And the 經節 field, once typing has rested a second.
   const qSettled = useDebouncedValue(q, 1000)
   const trackedQ = useRef(qSettled)
@@ -1120,8 +1127,8 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         limit={kwLimit}
         onMore={moreKw}
         tokens={kwTokens}
-        error={error}
-        loading={!data}
+        error={kwError}
+        loading={!kwReady}
         isEmpty={kw.trim() === ''}
         hint=""
         activeBookNo={activeBookNo}
@@ -1173,8 +1180,8 @@ export function LookupPanel({ onNavigate }: { onNavigate?: () => void } = {}) {
         rows={resolvedRefs}
         fromHoveredRef={litRefRange}
         tokens={NO_TOKENS}
-        error={error}
-        loading={!data}
+        error={refError}
+        loading={!refReady}
         isEmpty={q.trim() === ''}
         hint=""
         activeBookNo={activeBookNo}

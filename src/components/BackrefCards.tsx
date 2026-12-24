@@ -36,9 +36,7 @@ export function BackrefCards({
   /** Where the drawer's rows remember what's open, for the way back. */
   storeKey?: string
 }) {
-  const wanted = targets.length > 0
-  const { data: backrefs } = useBackrefs(wanted)
-  const { data: annotations } = useAnnotations(wanted)
+  const { data: backrefs } = useBackrefs(targets.map(([b]) => b))
   const [all, setAll] = useState(false)
 
   // One row per citing note: the first verse it cites, of those looked up.
@@ -59,6 +57,7 @@ export function BackrefCards({
     }
     return out
   }, [backrefs, targets])
+  const { data: annotations } = useAnnotations(items.map(({ from }) => from[0]))
 
   if (!annotations || items.length === 0) return null
   const queryLabel = targets.length === 1 ? label([...targets[0], 0]) : `${targets.length} 節`

@@ -293,12 +293,13 @@ function VersePreview({
   divideBelow: boolean
   innerRef?: (el: HTMLElement | null) => void
 }): ReactNode {
-  const { data: bible } = useBible()
+  const books = refs.map((r) => r.bookNo)
+  const { data: bible } = useBible(books)
   // A ref can point at a footnote rather than the text (「見10註2」), in which
-  // case that note is what the reader wants to see. Only pull annotations.json
+  // case that note is what the reader wants to see. Only load the notes
   // when one of these refs actually needs it.
   const wantsNotes = refs.some((r) => r.note != null || r.noteAll)
-  const { data: annotations } = useAnnotations(wantsNotes)
+  const { data: annotations } = useAnnotations(wantsNotes ? books : null)
   const scroller = useRef<HTMLDivElement | null>(null)
   const firstLit = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {

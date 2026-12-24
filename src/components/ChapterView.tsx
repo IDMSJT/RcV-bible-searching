@@ -199,8 +199,8 @@ export function ChapterView({
    * knows its own scroll container. */
   onScrubApi?: (scrub: ((verse: number | null) => void) | null) => void
 }) {
-  const { data, error } = useBible()
-  const { data: outline } = useOutline()
+  const { data, error } = useBible(bookNo)
+  const { data: outline } = useOutline(bookNo)
   const [showOutline] = useLocalStorage('rcv/show-outline', true)
   const [showEnglish] = useLocalStorage('rcv/show-english', false)
   const [showNotes] = useLocalStorage('rcv/show-notes', true)
@@ -209,12 +209,12 @@ export function ChapterView({
   const [citePosition] = useLocalStorage<CitePosition>('rcv/cite-position', DEFAULT_CITE_POSITION)
   const [citeTemplate] = useLocalStorage('rcv/cite-template', DEFAULT_CITE_TEMPLATE)
   const [copyLang] = useLocalStorage<CopyLang>('rcv/copy-lang', DEFAULT_COPY_LANG)
-  const { data: bibleEn } = useBibleEn(showEnglish)
-  const { data: annotations } = useAnnotations(showNotes)
-  const { data: crossRefs } = useCrossRefs(showRefs)
+  const { data: bibleEn } = useBibleEn(showEnglish ? bookNo : null)
+  const { data: annotations } = useAnnotations(showNotes ? bookNo : null)
+  const { data: crossRefs } = useCrossRefs(showRefs ? bookNo : null)
   const enChapter = showEnglish ? findChapter(bibleEn, bookNo, chapterNo) : null
   const chapter = findChapter(data, bookNo, chapterNo)
-  // annotations.json is a flat `book.chapter.verse` map, so gather this
+  // The notes are a flat `book.chapter.verse` map, so gather this
   // chapter's notes once (keyed by verse) instead of re-looking-up per row.
   const chapterNotes = useMemo(() => {
     const m = new Map<number, Annotation[]>()
