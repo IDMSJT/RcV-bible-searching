@@ -33,7 +33,7 @@ const bibleEn: Bible = {
     {
       bookNo: 1,
       name: 'Genesis',
-      chapters: [{ chapterNo: 1, verses: [{ verse: 1, text: 'In the beginning' }] }],
+      chapters: [{ chapterNo: 1, verses: [{ verse: 1, text: 'In the beginning', marks: [{ k: 'it', s: 3, e: 6 }] }] }],
     },
   ],
 }
@@ -91,6 +91,7 @@ describe('resolveRefs', () => {
     expect(off[0].enText).toBeUndefined()
     const on = resolveRefs(refs('創一1'), { ...src, showEnglish: true })
     expect(on[0].enText).toBe('In the beginning')
+    expect(on[0].enMarks).toEqual([{ k: 'it', s: 3, e: 6 }])
   })
 
   it('has nothing to say before the text has loaded', () => {

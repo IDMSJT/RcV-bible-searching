@@ -132,6 +132,7 @@ type Row =
       /** English under the verse, only when 顯示英文 is on AND the verse number's
        * start segment (not split fragments) maps to a known English string. */
       en?: string
+      enMarks?: Mark[]
       marks?: Mark[]
       /** Inline footnote markers + bodies for this verse (when 顯示註釋 is on). */
       notes?: Annotation[]
@@ -868,7 +869,7 @@ export function ChapterView({
       // English text for this verse (under the LAST segment if split, else the
       // single row). 詩篇 v0 superscriptions don't have an English equivalent
       // in this DB, so the lookup naturally returns undefined and we skip.
-      const enText = enChapter?.verses.find((x) => x.verse === v.verse)?.text
+      const enVerse = enChapter?.verses.find((x) => x.verse === v.verse)
       const verseNotes = chapterNotes.get(v.verse)
 
       if (anyMid && v.segments) {
@@ -881,7 +882,8 @@ export function ChapterView({
             verse: v.verse,
             num: s === 0 && v.verse !== 0 ? v.verse : '',
             text: segText,
-            en: s === lastSeg ? enText : undefined,
+            en: s === lastSeg ? enVerse?.text : undefined,
+            enMarks: enVerse?.marks,
             marks: sliceMarks(v.marks, off, off + segText.length),
             // A split verse's notes / cross-refs are anchored against the whole
             // verse, so each fragment takes the ones that land inside it.
@@ -900,7 +902,8 @@ export function ChapterView({
           verse: v.verse,
           num: v.verse === 0 ? '' : v.verse,
           text: v.text,
-          en: enText,
+          en: enVerse?.text,
+          enMarks: enVerse?.marks,
           marks: v.marks,
           notes: verseNotes,
           refs: chapterRefs.get(v.verse),
@@ -1043,7 +1046,7 @@ export function ChapterView({
                       )}
                     </p>
                     {r.en && (
-                      <p className="mt-0.5 font-sans text-[0.9375em] leading-[1.625] text-muted-foreground">{r.en}</p>
+                      <p className="mt-0.5 font-sans text-[0.9375em] leading-[1.625] text-muted-foreground">{renderMarkedText(r.en, r.enMarks)}</p>
                     )}
                   </div>
                 </div>
@@ -1165,7 +1168,7 @@ export function ChapterView({
           chapterNo={chapterNo}
           verseBundle={(n) => ({
             verseData: chapter?.verses.find((v) => v.verse === n),
-            verseEn: enChapter?.verses.find((v) => v.verse === n)?.text,
+            verseEn: enChapter?.verses.find((v) => v.verse === n),
             notes: chapterNotes.get(n) ?? [],
             refs: chapterRefs.get(n) ?? [],
           })}

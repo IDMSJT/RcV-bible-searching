@@ -1417,7 +1417,7 @@ const ResultRow = memo(function ResultRow({
   const hold = bindHold(index)
   // Keyword rows open to the whole text on a tap (see below).
   const [open, setOpen] = useState(false)
-  const { bookNo, chapterNo, verse, enText, noteToShow, outlineTitle } =
+  const { bookNo, chapterNo, verse, enText, enMarks, noteToShow, outlineTitle } =
     resolved
   const label = rowLabel(resolved)
   const lit = active || hover
@@ -1597,7 +1597,7 @@ const ResultRow = memo(function ResultRow({
               // Match ChapterView's English styling so the lookup result feels
               // of-a-piece with the reading surface for the same verse.
               <p className="mt-0.5 font-sans text-[0.9em] text-muted-foreground">
-                {hlTokens.length > 0 ? highlightTokens(enText, hlTokens) : enText}
+                {hlTokens.length > 0 ? highlightTokens(enText, hlTokens) : renderMarkedText(enText, enMarks)}
               </p>
             )}
           </>

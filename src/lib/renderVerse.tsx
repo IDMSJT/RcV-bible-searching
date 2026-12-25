@@ -43,11 +43,12 @@ function hlForRef(ref: VerseRef): string {
   return `${range},${ref.verseStart}:${ref.note}`
 }
 
-// 人名 / 地名 單底線、補字 點底線（音譯 tl 不標）；線用淡色
+// 人名 / 地名 單底線、補字 點底線（音譯 tl 不標）；線用淡色。英文補字照英文版用斜體
 const MARK_CLASS: Record<string, string> = {
   pn: 'underline decoration-1 decoration-muted-foreground/60 underline-offset-4',
   png: 'underline decoration-1 decoration-muted-foreground/60 underline-offset-4',
   add: 'underline decoration-dotted decoration-1 decoration-muted-foreground/60 underline-offset-4',
+  it: 'italic',
 }
 
 /** Marks overlapping [start, end), re-based to that slice. */

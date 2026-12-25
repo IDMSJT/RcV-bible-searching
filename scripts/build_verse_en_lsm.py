@@ -4,8 +4,8 @@
 站上每章一個靜態 HTML(例 43_John_3.htm),經文在 `<section id="verses">` 裡的
 `<p class="verse" id="Joh3-16">`;詩篇標題是 `<p class="text-outline" id="Psa3-0">`
 (我們存成第 0 節)。詩體分行用 `<br />` 與 `<span class="acolon|bcolon"/>` 標示,
-補字用 `<i>`。本檔只取純文字:分行併成一個空格、`<i>` 去掉,彎引號改直引號
-(搜尋時使用者多半鍵入直引號)。
+補字用 `<i>`。`text` 是純文字:分行併成一個空格,彎引號改直引號(搜尋時使用者多半
+鍵入直引號);補字的位置另記在 `marks`(k=`it`,s / e 為 `text` 的字元位置)。
 
 用法:
     cd scripts && python3 build_verse_en_lsm.py            # 抓齊(有快取)並寫入 public/verse_en.json
@@ -80,18 +80,46 @@ def chapter_html(stem: str, ch: int) -> str:
     return f.read_text(encoding="utf-8")
 
 
-def clean(s: str) -> str:
+# 補字的起訖,清理時先換成這兩個私用區字元,最後再換算成位置。
+IT_ON, IT_OFF = "\ue000", "\ue001"
+
+
+def clean(s: str) -> tuple[str, list[dict]]:
+    """一節的 HTML → (純文字, 補字 marks)。"""
+    s = s.replace("<i>", IT_ON).replace("</i>", IT_OFF)
     s = re.sub(r"<br\s*/?>", " ", s)
     s = re.sub(r"\s*/?<span class=\"[ab]colon\"\s*/>\s*", " ", s)
     s = re.sub(r"<[^>]+>", "", s)
     s = html.unescape(s).replace(" ", " ")
     s = s.translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'}))
-    return re.sub(r"\s+", " ", s).strip()
+    out: list[str] = []
+    marks: list[dict] = []
+    start = None
+    for ch in s:
+        if ch == IT_ON:
+            start = len(out)
+        elif ch == IT_OFF:
+            if start is not None:
+                marks.append({"k": "it", "s": start, "e": len(out)})
+            start = None
+        elif not ch.isspace():
+            out.append(ch)
+        elif out and out[-1] != " ":  # 連續空白(含跨過 <i> 的)併成一個,開頭的不要
+            out.append(" ")
+    text = "".join(out).rstrip()
+    # 頭尾的空白不算在補字裡。
+    for m in marks:
+        m["e"] = min(m["e"], len(text))
+        while m["s"] < m["e"] and text[m["s"]] == " ":
+            m["s"] += 1
+        while m["e"] > m["s"] and text[m["e"] - 1] == " ":
+            m["e"] -= 1
+    return text, [m for m in marks if m["e"] > m["s"]]
 
 
-def parse(page: str) -> dict[int, str]:
+def parse(page: str) -> dict[int, tuple[str, list[dict]]]:
     sec = page.split('<hr />', 2)[-1].split("</section>")[0]
-    out: dict[int, str] = {}
+    out: dict[int, tuple[str, list[dict]]] = {}
     for pid, cls, body in re.findall(r'<p id="([^"]+)" class="([^"]*)">(.*?)</p>', sec, re.S):
         m = re.search(r"-(\d+)$", pid)
         if not m:
@@ -117,7 +145,10 @@ def build() -> dict:
             verses = parse(page)
             chapters.append({
                 "chapterNo": c,
-                "verses": [{"verse": v, "text": t} for v, t in sorted(verses.items()) if t],
+                "verses": [
+                    {"verse": v, "text": t, **({"marks": m} if m else {})}
+                    for v, (t, m) in sorted(verses.items()) if t
+                ],
             })
         books.append({"bookNo": i + 1, "name": NAMES[i], "chapters": chapters})
     return {"name": "Recovery Version (English)", "lang": "en", "source": SOURCE, "books": books}

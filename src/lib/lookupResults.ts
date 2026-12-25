@@ -1,7 +1,7 @@
 import { eachVerseInRange, findChapter, notesForVerse } from '@/data/loadBible'
 import { hasVariant, tokenPattern } from '@/lib/variants'
 import type { VerseRef } from '@/lib/parseRefs'
-import type { Annotation, AnnotationData, Bible, Outline, Verse } from '@/types/bible'
+import type { Annotation, AnnotationData, Bible, Mark, Outline, Verse } from '@/types/bible'
 
 /**
  * Turning a query into rows: the part of the lookup that is only data.
@@ -28,6 +28,8 @@ export interface ResolvedVerse {
    * matching verse. Stored as a plain string because the English DB doesn't
    * carry the same marks / segment structure. */
   enText?: string
+  /** 補字 in `enText`, printed in italics. */
+  enMarks?: Mark[]
   /** Single note attached to the ref via 注N / 註N suffix.
    *
    * - With a connector (與註1, ，註1) the verse is the row's main content and
@@ -65,7 +67,7 @@ export function resolveRefs(refs: VerseRef[], src: Sources): ResolvedVerse[] {
   if (!bible) return []
   const english = (bookNo: number, chapterNo: number, verse: number) =>
     showEnglish
-      ? findChapter(bibleEn, bookNo, chapterNo)?.verses.find((x) => x.verse === verse)?.text
+      ? findChapter(bibleEn, bookNo, chapterNo)?.verses.find((x) => x.verse === verse)
       : undefined
 
   const out: ResolvedVerse[] = []
@@ -102,7 +104,8 @@ export function resolveRefs(refs: VerseRef[], src: Sources): ResolvedVerse[] {
             bookNo: ref.bookNo,
             chapterNo: vCh,
             verse: v,
-            enText: english(ref.bookNo, vCh, v.verse),
+            enText: english(ref.bookNo, vCh, v.verse)?.text,
+            enMarks: english(ref.bookNo, vCh, v.verse)?.marks,
             ref: { ...ref, ...thisVerse },
           })
         }
@@ -152,7 +155,8 @@ export function resolveRefs(refs: VerseRef[], src: Sources): ResolvedVerse[] {
         bookNo: ref.bookNo,
         chapterNo: vCh,
         verse: v,
-        enText: english(ref.bookNo, vCh, v.verse),
+        enText: english(ref.bookNo, vCh, v.verse)?.text,
+        enMarks: english(ref.bookNo, vCh, v.verse)?.marks,
         ref,
       })
 

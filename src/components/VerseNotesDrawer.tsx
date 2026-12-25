@@ -297,7 +297,7 @@ export type VerseBundle = {
   /** The verse itself, shown at the top as it reads on the page. */
   verseData?: Verse
   /** Its English, when 顯示英文 is on — under the Chinese, as on the page. */
-  verseEn?: string
+  verseEn?: Verse
   notes: Annotation[]
   refs: CrossRef[]
 }
@@ -454,7 +454,7 @@ function VerseBody({
             })}
           </p>
           {verseEn && (
-            <p className="col-start-2 mt-0.5 font-sans text-[0.9375em] leading-[1.625] text-muted-foreground">{verseEn}</p>
+            <p className="col-start-2 mt-0.5 font-sans text-[0.9375em] leading-[1.625] text-muted-foreground">{renderMarkedText(verseEn.text, verseEn.marks)}</p>
           )}
         </div>
       )}

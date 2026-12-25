@@ -1,7 +1,8 @@
 /** Inline semantic span over `text` (offsets are char indices). */
 export interface Mark {
-  /** pn=人名, png=地名, add=補字, tl=音譯 */
-  k: 'pn' | 'png' | 'add' | 'tl'
+  /** pn=人名, png=地名, add=補字, tl=音譯; it=英文補字, which the English edition
+   * prints in italics */
+  k: 'pn' | 'png' | 'add' | 'tl' | 'it'
   s: number
   e: number
 }
