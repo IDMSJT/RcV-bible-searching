@@ -245,6 +245,24 @@ describe('parseRefs — normalisation', () => {
     ])
   })
 
+  it('English full names and other common abbreviations', () => {
+    expect(sigs('Genesis 1:1; Ps 23:1; Psalm 23:1; Song of Songs 1:2; Mt 5:3; Rev. 1:1; Philemon 6')).toEqual([
+      '1:1:1', '19:23:1', '19:23:1', '22:1:2', '40:5:3', '66:1:1', '57:1:6',
+    ])
+  })
+
+  it('English numbered books, however the number is written', () => {
+    for (const s of ['1 John 4:8', '1John 4:8', 'I John 4:8', '1st John 4:8', 'First John 4:8', '1\u00a0John 4:8'])
+      expect(sigs(s)).toEqual(['62:4:8'])
+    expect(sigs('III John 4; 2 Corinthians 5:17; 1 Thess. 5:16; 2Tim 3:16')).toEqual([
+      '64:1:4', '47:5:17', '52:5:16', '55:3:16',
+    ])
+  })
+
+  it('an English name only counts at the start of a word', () => {
+    expect(sigs('Jordan 3:1')).toEqual([])
+  })
+
   it('English aliases are case-insensitive', () => {
     expect(sigs('rom 8:28; JOHN 3:16')).toEqual(['45:8:28', '43:3:16'])
   })

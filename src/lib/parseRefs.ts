@@ -125,6 +125,9 @@ export function normalizeRefText(t: string): string {
     // fail the whole run, since only ASCII digits are ref characters. Every swap
     // here is one glyph for one, which is what keeps the emitted segments lined
     // up with the caller's own text.
+    // Pasted English often holds 「1 John」 together with a no-break space, and
+    // missing it there would leave 「John」, the Gospel.
+    .replace(/\u00a0/g, ' ')
     .replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0))
 }
 
@@ -397,7 +400,9 @@ export function parseRefs(
       continue
     }
 
-    const aMatch = ANCHOR_FULL_RE.exec(text.slice(i))
+    // An English name starts a word: the 「dan」 of 「Jordan 3:1」 is not Daniel.
+    const midWord = i > 0 && /[a-z]/i.test(text[i]) && /[a-z]/i.test(text[i - 1])
+    const aMatch = midWord ? null : ANCHOR_FULL_RE.exec(text.slice(i))
     if (aMatch && aMatch.index === 0 && /[0-9章篇節:：]|標題/.test(aMatch[0])) {
       const snapshot: ParseCtx = { book: ctx.book, chapter: ctx.chapter }
       const aTok = trimRefTail(aMatch[0])

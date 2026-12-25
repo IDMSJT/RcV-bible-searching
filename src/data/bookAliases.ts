@@ -1,6 +1,6 @@
 import { CANON } from './canon'
 import { BOOK_ABBREV } from './abbrev'
-import { BOOK_ABBREV_EN } from './abbrevEn'
+import { BOOK_ABBREV_EN, BOOK_NAMES_EN, NUMBERED_EN, NUMBER_PREFIXES_EN } from './abbrevEn'
 
 /**
  * Mid-form names (full name with the trailing 記/書/福音/… dropped), keyed by bookNo.
@@ -44,6 +44,11 @@ function buildAliasMap(): Map<string, number> {
     const en = BOOK_ABBREV_EN[b.bookNo]
     if (en) add(en.toLowerCase(), b.bookNo)
   }
+  // Full English names and other Bibles' abbreviations (Genesis, Ps, 1 Thess).
+  for (const [no, names] of Object.entries(BOOK_NAMES_EN)) for (const n of names) add(n, Number(no))
+  for (const { first, count, names } of NUMBERED_EN)
+    for (let k = 0; k < count; k++)
+      for (const prefix of NUMBER_PREFIXES_EN[k]) for (const n of names) add(prefix + n, first + k)
   // 叁 and 參 are the same word, and the canon spells 3 John with the first
   // while the annotations write the second — 「約參14」 found no book, and the
   // 14 went on to the epistle being read, which has thirteen verses.
