@@ -41,8 +41,16 @@ SEP = r"[．.﹒　 ]"
 MARKER = (r"（[一二三四五六七八九十百]+）|（\d+）|[壹貳參肆伍陸柒捌玖拾]+"
           r"|[一二三四五六七八九十百]+|\d+|[A-Za-z]")
 HEAD_RE = re.compile(rf"^({MARKER}){SEP}+(.*)$")
-# A trailing numeric range glued in full-width parens: （24～25）/（1:2b～5）/（36:1～43）
-RANGE_RE = re.compile(r"（([\d:：][\d:：a-z～~∼，,－\-\s]*)）\s*$")
+# A trailing numeric range glued in full-width parens: （24～25）/（1:2b～5）/（36:1～43）.
+# In the two-volume books an endpoint can name its book: （撒上16:1～撒下24:25）.
+_BOOK = r"(?:[撒王代][上下])?"
+RANGE_RE = re.compile(rf"（({_BOOK}[\d:：][\d:：a-z]*(?:[～~∼，,－\-\s]+{_BOOK}[\d:：a-z]*)*)）\s*$")
+# Ranges that count chapters, which the source prints just like verses. Written
+# in Chinese numerals, as every chapter is on screen: (book, chapter, marker, range).
+CHAPTER_RANGES = {
+    (43, 1, "壹", "1～13"): "一～十三",
+    (43, 14, "貳", "14～21"): "十四～二一",
+}
 LABEL_RE = re.compile(r"^(\d+)([a-z])?$")  # 24 / 2a / 2b
 # A real continuation tag — NOT the bare character 續 (so 「…的手續」 is safe).
 CONT_TAG_RE = re.compile(r"[（(][^）)]*續[）)]|[─－]\s*續")
@@ -131,7 +139,7 @@ def _chapter_events(root, chapter: int) -> list[tuple]:
     return seq
 
 
-def build_chapter(html: str, chapter: int, seen: set) -> list[dict]:
+def build_chapter(html: str, book: int, chapter: int, seen: set) -> list[dict]:
     soup = BeautifulSoup(html, "lxml")
     root = soup.find(class_="chapter") or soup
     seq = _chapter_events(root, chapter)
@@ -141,6 +149,7 @@ def build_chapter(html: str, chapter: int, seen: set) -> list[dict]:
             continue
         nxt = next((x for x in seq[i + 1:] if x[0] == "V"), None)
         marker, title, rng, cont = split_heading(e[1])
+        rng = CHAPTER_RANGES.get((book, chapter, marker, rng), rng)
         level = (level_from_marker(marker) if marker else None) or e[2]
         # A non-breadcrumb heading repeated at the start of each piece of a
         # disjoint range is a continuation. Match on (marker, title, range), but
@@ -195,7 +204,7 @@ def main() -> int:
         seen: set = set()
         outline: list[dict] = []
         for ch, path in chapters:
-            outline.extend(build_chapter(path.read_text(encoding="utf-8"), ch, seen))
+            outline.extend(build_chapter(path.read_text(encoding="utf-8"), bn, ch, seen))
         out_books.append({"bookNo": bn, "name": BOOK_NAMES[bn - 1], "outline": outline})
 
     data = {"name": "聖經恢復本綱目", "lang": "zh-TW",

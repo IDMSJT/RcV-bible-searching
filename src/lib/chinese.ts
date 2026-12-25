@@ -61,21 +61,23 @@ export function chapterNumeral(n: number): string {
   return DIGITS[tens] + (ones === 0 ? '十' : DIGITS[ones])
 }
 
-const ENDPOINT_RE = /^(?:(\d+)[:：])?(\d+)([a-z])?$/
+const ENDPOINT_RE = /^([撒王代][上下])?(?:(\d+)[:：])?(\d+)([a-z])?$/
 
 function formatEndpoint(s: string): string {
   const m = s.trim().match(ENDPOINT_RE)
   if (!m) return s.trim()
-  const [, ch, verse, seg] = m
+  const [, book = '', ch, verse, seg] = m
   const segCh = seg === 'a' ? '上' : seg === 'b' ? '下' : ''
-  return (ch ? chapterNumeral(Number(ch)) : '') + verse + segCh
+  return book + (ch ? chapterNumeral(Number(ch)) : '') + verse + segCh
 }
 
 /**
  * Format an outline range for display: chapter→Chinese numeral, verse kept as
  * digits, the 上/下 切段 from a/b. e.g. "1:1～2:25" → "一1～二25", "1:2b～2:3" →
  * "一2下～二3". Composite ranges (，-separated) and within-chapter endpoints
- * (no chapter, e.g. "24～25") are preserved.
+ * (no chapter, e.g. "24～25") are preserved. An endpoint may name its book
+ * ("撒上16:1～撒下24:25"); a range of whole chapters is stored in Chinese
+ * numerals already ("一～十三") and passes through.
  */
 export function formatOutlineRange(range: string): string {
   return range
